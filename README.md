@@ -438,17 +438,46 @@ SKILL.md 让用这些组件，样式表里却没有，上一版产物里那几�
 
 ## 让 DSH 发现这个 skill（Windows）
 
-> **2026-12 起，本仓库的实体位置是 `E:\GitHub\oi-classnote-html`**（不再在
-> `F:\workspace\.skills` 下）。DSH 侧的联接是
-> `C:\Users\<你>\.dsh\skills\oi-classnote-html` → `E:\GitHub\oi-classnote-html`。
-> 仓库搬家后这条联接要重建（`cmd /c rmdir <联接>` 先删再
-> `New-Item -ItemType Junction -Path <联接> -Target E:\GitHub\oi-classnote-html`），
-> 因为 `E:\GitHub` 不在下面 `sync.ps1` 的扫描范围里。重建后 `git status`、
-> `git fetch`、脚本运行都应照旧（已实测）。
+DSH 只扫描固定根（`<项目根>/.dsh/skills`、`<dshHome>/skills`…）。这个仓库放在
+**任何位置都行**，只要让 `%USERPROFILE%\.dsh\skills\oi-classnote-html` 能读到它。两种做法：
 
-DSH 只扫描固定根（`<项目根>/.dsh/skills`、`<dshHome>/skills`…），仓库里的 `.skills/` 不在其中，
-需要在用户根里建一层目录联接把它挂进去。`F:` 盘是 exFAT，**不支持 reparse point**，
-不能在 F: 上直接建 junction，所以联接要建在 C:：
+**① 直接 clone 到用户根**（NTFS 上最简单，不需要联接）：
+
+```powershell
+git clone https://github.com/wylovecat/oi-classnote-html "$env:USERPROFILE\.dsh\skills\oi-classnote-html"
+```
+
+**② 仓库放在别处（比如随工作区走的 `.skills\`、或 E: 上的 GitHub 目录），
+在用户根里建一个目录联接指过去**：
+
+```powershell
+cmd /c rmdir "$env:USERPROFILE\.dsh\skills\oi-classnote-html"   # 已存在时先删
+New-Item -ItemType Junction `
+  -Path   "$env:USERPROFILE\.dsh\skills\oi-classnote-html" `
+  -Target "D:\path\to\oi-classnote-html"
+```
+
+> **注意盘符限制**：目录联接本身必须建在 NTFS 上（用户根天然是 NTFS）；
+> 目标可以是任意本地盘，但**源目录若在 exFAT 上（比如某些 F: 盘），
+> 不能在它上面建联接**——所以永远是「C: 建联接、指向源」，不要反过来。
+
+### 一份仓库 + 一份便携副本
+
+如果工作区（`<工作区>\.skills\`）要跟着走、方便在别的电脑上直接可用，
+可以再放一份**实体副本**（不是联接，联接复制到别的电脑会失效）：
+
+```powershell
+# 以「E:\GitHub 是开发仓库、<工作区>\.skills 是只读副本」为例
+robocopy "E:\GitHub\oi-classnote-html" "<工作区>\.skills\oi-classnote-html" /MIR `
+         /XD .git __pycache__ /XF *.pyc /NFL /NDL /NJH /NJS
+```
+
+**只在一处改**（仓库那头），副本用上面的 `robocopy /MIR` 或 `git pull` 刷新；
+否则两份会分叉。副本里没有 `.git`，DSH 照样能用（它只读 `SKILL.md` 与脚本）。
+
+### 多个 skill 放在同一目录时
+
+如果本机把所有 skill 都收在同一个目录下，可以用下面这个批量联接脚本：
 
 ```powershell
 pwsh -File .skills\_sync\sync.ps1 -DryRun   # 先看会做什么
@@ -459,5 +488,7 @@ pwsh -File .skills\_sync\sync.ps1 -Prune     # 清掉指向已删 skill 的悬�
 脚本固化了三条实测纪律：**先清悬空联接再扫描**（悬空联接会让 DSH 的该根发现整体失败）、
 **删源目录前先删联接**（反过来会留下被句柄钉住、删不掉的空目录）、
 **单个条目读不到不许中断整轮**。
+它遇到「同名联接已指向另一份可用实体」时只会报 `OK-ALT` 并**不动**那条联接——
+避免在「开发仓库 + 便携副本」并存时把 DSH 的指向悄悄改掉。
 
 另一条路是给 `skill-filesystem` 配 `customSkillDirs`，但它只在插件装配期生效，改完要重启。
