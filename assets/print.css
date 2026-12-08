@@ -1,0 +1,309 @@
+/* ===== 打印样式：A4 讲义 =====
+   代码块配色复刻 typst 版（课堂笔记 PDF）：
+     底色 #F5F5F5 / 行号 #AAAAAA / 关键字 #D73948 / 字符串 #198810
+     标识符 #4B69C6 / 数字 #B60157 / 注释 #74747C / 转义 #1D6C76
+   字体：Fira Code（西文）+ Sarasa Mono SC（中文），与 classnote.typ 一致
+*/
+
+@page {
+  size: A4;
+  margin: 16mm 14mm 18mm;
+}
+
+@media print {
+  /* ---------- 基础：强制浅色 ---------- */
+  :root {
+    color-scheme: light !important;
+    --page-bg: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #f6f9f7;
+    --bit0: #f7faf8;
+    --ink: #16211c;
+    --ink-2: #4d5f56;
+    --accent: #0b7d5d;
+    --accent-deep: #0a6b50;
+    --accent-soft: #e6f3ed;
+    --amber: #b87418;
+    --amber-deep: #8f5a0f;
+    --amber-soft: #fbf0dd;
+    --purple: #6247b3;
+    --purple-soft: #eee9fa;
+    --red: #b83a3e;
+    --red-soft: #fbe9e9;
+    --red-deep: #962f33;
+    --border: #c9dcd2;
+    --grid: #d8e8e0;
+    --checker: transparent;
+    --board-a: #ffffff;
+    --board-b: #eef5f1;
+    --code-bg: #f5f5f5;
+    --code-ink: #1f2327;
+    --code-cm: #74747c;
+    --on-accent: #ffffff;
+  }
+
+  html, body {
+    background: #fff !important;
+    color: #16211c;
+    overflow: visible !important;
+    font-size: 10.5pt;
+    line-height: 1.62;
+  }
+
+  /* ---------- 隐藏交互元素 ---------- */
+  #progress, .toc, .copy-btn, .code-bar { display: none !important; }
+
+  .page {
+    max-width: 100% !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* ---------- 首屏 ---------- */
+  .hero {
+    margin: 0 0 12pt !important;
+    padding: 14pt 16pt !important;
+    border: 1pt solid var(--border) !important;
+    border-radius: 8pt !important;
+    break-inside: avoid;
+  }
+  .hero::before { display: none !important; }
+  .hero-glyph { display: none !important; }
+  .hero h1 { font-size: 20pt !important; margin: 4pt 0 6pt !important; }
+  .kicker { font-size: 8.5pt !important; }
+  .hero .sub { font-size: 10pt !important; max-width: none !important; }
+  .hl { background: none !important; }
+
+  .meta-bar {
+    margin: 0 0 10pt !important;
+    padding: 6pt 10pt !important;
+    font-size: 8.5pt !important;
+    border: 0.8pt solid var(--border) !important;
+    border-radius: 5pt !important;
+    break-inside: avoid;
+  }
+
+  /* ---------- PART 标题 ---------- */
+  section.part { margin: 14pt 0 0 !important; }
+  section.part:first-of-type { margin-top: 4pt !important; }
+  .part-head {
+    margin: 0 0 7pt !important;
+    padding-bottom: 3pt !important;
+    border-bottom: 1.2pt solid var(--accent) !important;
+    break-after: avoid;
+    break-inside: avoid;
+  }
+  .part-no {
+    font-size: 8.5pt !important;
+    padding: 1pt 6pt !important;
+    background: var(--accent-soft) !important;
+    border: 0.6pt solid var(--border) !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .part-head h2 { font-size: 13.5pt !important; }
+  .pstrip { display: none !important; }
+
+  /* ---------- 卡片 ---------- */
+  .mod {
+    padding: 9pt 11pt !important;
+    margin-bottom: 9pt !important;
+    border: 0.8pt solid var(--border) !important;
+    border-radius: 6pt !important;
+    box-shadow: none !important;
+    break-inside: auto;
+  }
+  .qhead { break-after: avoid; break-inside: avoid; margin-bottom: 3pt !important; }
+  .qid { font-size: 8.5pt !important; padding: 1.5pt 6pt !important; }
+  .qtag { font-size: 8pt !important; padding: 1pt 5pt !important; }
+  .qtitle { font-size: 13pt !important; }
+  .mod h4 { break-after: avoid; }
+  .mod p { margin: 4pt 0 !important; font-size: 10.2pt !important; }
+  .mut { font-size: 9.2pt !important; }
+
+  /* ---------- 小卡片整体不跨页 ---------- */
+  .goal, .pcard, .prem, .homework, .next-card,
+  .callout, .mech-row, .spec, .spec-row,
+  .cx-table, .common, .foot {
+    break-inside: avoid;
+  }
+
+  .goal { padding: 7pt 10pt !important; border-left: 2.5pt solid var(--accent) !important; }
+  .goal .num { width: 14pt !important; height: 14pt !important; font-size: 8pt !important; }
+  .goal .txt { font-size: 10pt !important; }
+
+  .spec { margin: 6pt 0 !important; }
+  .spec-row { padding: 4pt 9pt !important; }
+  .spec-k { flex-basis: 34pt !important; font-size: 9pt !important; }
+  .spec-v { font-size: 9.6pt !important; }
+
+  .mech { margin-top: 7pt !important; gap: 5pt !important; }
+  .mech-row { padding: 5pt 9pt !important; }
+  .mech-k { font-size: 9pt !important; }
+  .mech-row code { font-size: 9.2pt !important; }
+  .mech-mut { font-size: 8.8pt !important; }
+
+  .callout { padding: 6pt 10pt !important; margin: 7pt 0 !important; font-size: 9.6pt !important; }
+  .callout .ico { font-size: 9pt !important; }
+  .callout.tip, .callout.warn, .callout.note {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .prem { padding: 7pt 10pt !important; margin: 6pt 0 !important; }
+  .prem h4 { font-size: 9.8pt !important; margin-bottom: 2pt !important; }
+  .prem p { font-size: 9.6pt !important; }
+
+  /* ---------- 三步压缩链：打印改为纵向 ----------
+     注意：extra.css 把 .chain 从 grid 改成了 flex（横向流式），
+     所以这里**不能**只写 grid-template-columns —— 那对 flex 是无效属性，
+     打印出来仍是横排，四张卡各占 1/4 宽，文字溢出卡片下边框。
+     必须按 flex 改方向，并把箭头转成竖排（或直接隐藏）。
+     算法七第 10 讲实测：`段②的 Cₖ₋₁ 被底边划掉` 就是这个原因。 */
+  .chain {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 4pt !important;
+    margin-top: 7pt !important;
+  }
+  .chain-step { flex: 1 1 auto !important; width: 100% !important; padding: 6pt 9pt !important; }
+  /* 竖排时箭头没有意义（方向已经由上到下），直接收掉，省一行高度 */
+  .chain-arr { display: none !important; }
+  .cs-h b { font-size: 9.8pt !important; }
+  .cs-n { width: 13pt !important; height: 13pt !important; font-size: 8pt !important; }
+  .chain-step p { font-size: 9pt !important; margin-top: 2pt !important; }
+
+  /* ---------- 代码块：复刻 typst 版 ---------- */
+  /* 长代码块允许跨页：整块 avoid 会把它推到下一页，前一页只剩一段提示 */
+  .code-wrap.long { break-inside: auto; }
+  .code-wrap {
+    background: #f5f5f5 !important;
+    border: 0 !important;
+    border-radius: 3pt !important;
+    margin: 7pt 0 !important;
+    break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  pre.code {
+    background: transparent !important;
+    color: #1f2327 !important;
+    padding: 8pt 8pt !important;
+    margin: 0 !important;
+    /* typst 用 Fira Code + Sarasa Mono SC */
+    font-family: "Fira Code", "Sarasa Mono SC", "Cascadia Code",
+                 Consolas, "Microsoft YaHei", monospace !important;
+    font-size: 9pt !important;
+    line-height: 1.65 !important;
+    white-space: pre !important;
+    overflow: visible !important;
+    font-variant-ligatures: none;
+  }
+  pre.code .cl { padding-right: 0 !important; }
+  pre.code .cl:hover { background: none !important; }
+  pre.code .ln {
+    width: 20pt !important;
+    padding-right: 10pt !important;
+    color: #aaaaaa !important;   /* typst: gray 行号 */
+    font-weight: 400 !important;
+    text-align: right !important;
+  }
+  pre.code .ct { color: #1f2327; }
+  /* 语法色由内联 style 提供，此处不再覆盖 */
+
+  /* ---------- 板书：打印时展开 ---------- */
+  details.board {
+    display: block !important;
+    border: 0.8pt dashed #c2d6cc !important;
+    border-radius: 5pt !important;
+    background: #fbfcfb !important;
+    margin: 8pt 0 !important;
+    break-inside: auto;
+  }
+  details.board > summary { display: none !important; }
+  details.board .board-body {
+    display: grid !important;
+    gap: 6pt !important;
+    padding: 8pt !important;
+  }
+  .board-img {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: 238mm;
+    object-fit: contain;
+    border: 0.6pt solid #dfeae3 !important;
+    border-radius: 3pt !important;
+    break-inside: avoid;
+  }
+
+  /* ---------- 表格 ---------- */
+  .cx-table {
+    font-size: 9pt !important;
+    margin: 6pt 0 !important;
+    width: 100% !important;
+  }
+  .cx-table th, .cx-table td { padding: 3.5pt 6pt !important; }
+  .cx-table th {
+    font-size: 8.6pt !important;
+    background: #f0f6f2 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .cx-table td.mono { font-size: 8.6pt !important; }
+
+  /* ---------- 三题卡片 ---------- */
+  .pcards { grid-template-columns: 1fr !important; gap: 6pt !important; }
+  .pcard { padding: 7pt 10pt !important; }
+  .pcard h4 { font-size: 10pt !important; }
+  .pcard > p { font-size: 9.2pt !important; }
+  .pcard ul { font-size: 9pt !important; gap: 2pt !important; }
+  .ptype { font-size: 8pt !important; }
+
+  .homework { padding: 9pt 11pt !important; }
+  .homework h4 { font-size: 10.5pt !important; }
+  .homework ul { font-size: 9.6pt !important; gap: 3pt !important; }
+  .homework .meta { font-size: 9pt !important; margin-top: 7pt !important; padding-top: 7pt !important; }
+
+  .next-card { padding: 9pt 12pt !important; margin-top: 7pt !important; }
+  .next-card p { font-size: 10.5pt !important; }
+
+  .foot {
+    margin-top: 14pt !important;
+    padding-top: 6pt !important;
+    font-size: 8.5pt !important;
+    color: #6d7f76 !important;
+  }
+  .foot a { border: 0 !important; color: #0b7d5d !important; }
+
+  /* ---------- 避免标题孤行 ---------- */
+  h1, h2, h3, h4 { break-after: avoid; break-inside: avoid; }
+
+  a { text-decoration: none !important; color: inherit !important; }
+}
+
+
+/* ===== 分页补丁（v3 实测）=====
+   1) 多图板书块放开跨页，否则整块下推会留一页只有一行摘要；
+   2) **单图块必须 avoid**：只写 `details.board.multi{auto}` 是不够的——
+      上面的 `details.board{break-inside:auto}` 会让单图块也被拆开，
+      浏览器把边框画在当前页、把 break-inside:avoid 的 <img> 推到下一页，
+      留下一个**空心的虚线框**（算法七第 10 讲第 13 页整页只有代码 + 空框）。
+      pdf_audit 抓不到它：那页有代码，填充率不低、也不算「无图无字」。
+   3) 卡片组不许被页边界劈开；模块标题不许孤零零留在页底；
+   4) 竖版板书限高。上限 160mm 是「一页放得下两张」的起点，
+      但要按本讲图数微调：限得越小字越糊，限得越大页数越虚——两者要权衡。 */
+@media print{
+  details.board{break-inside:avoid !important}
+  details.board.multi{break-inside:auto !important}
+  details.board>summary{break-after:avoid !important}
+  details.board.multi .board-body{display:grid;gap:6pt !important}
+  .board-img{max-height:160mm !important;break-inside:avoid !important}
+
+  .mod-no,.mod>h3,.mod>h4,.qhead,.part-head{break-after:avoid !important}
+  .outline-cards,.notes,.pcards,.chain,.duo,.goal,.homework{break-inside:avoid !important}
+  .chain-step,.oc,.notes .note,.pcard,.dcard,.fact,.q-card{break-inside:avoid !important}
+  .code-wrap.long{orphans:3;widows:3}
+}

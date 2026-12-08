@@ -1,0 +1,496 @@
+#!/usr/bin/env python3
+"""跨讲次自检：把「typ 解析 + 已有产物校验」在一批历史课次上跑一遍。
+
+## 为什么需要它
+
+`regress.py` 验的是**判据本身**会不会红（故意改坏一个产物）；
+`verify.py` 验的是**一份产物**对不对。
+两者都缺同一件事：**同一套解析与判据，换一讲还成不成立**。
+
+算法四第 11 讲实测出的两个缺陷，都是「单个讲次看不出来、跨讲次才暴露」：
+
+| 缺陷 | 单讲表现 | 跨讲表现 |
+| --- | --- | --- |
+| 代码标记前多了中文标签 | 该题代码变成 5 行讲解片段，`verify` 判绿（它比的还是同一题号的两份） | 多讲之后能一眼看出「这题代码没有 `main`」 |
+| `== 内容提要` 被当成题目 | `gen_plan` 报「缺题面卡」，像产物缺东西 | 8 讲里 3 讲有这种标题，才确认是解析器多造了实体 |
+
+所以本脚本检查的不是「产物排版」，而是 **typ 骨架自身的一致性**——
+这些判据每条都能在**没有产物**的情况下独立成立，因此对任何一讲都适用。
+
+## 八条判据
+
+| # | 判据 | 档位 | 抓什么 |
+| --- | --- | --- | --- |
+| 1 | 能解析出题号 | FAIL | typ 结构变了 / 正则失效 |
+| 2 | 每题的 AC 代码里都有 `main` | **FAIL** | 代码被讲解片段顶掉（C8） |
+| 3 | 两题代码不得完全相同 | **FAIL** | 题号标错（A0914 的代码标成 A0618） |
+| 4 | `#image` 指向的文件都存在 | FAIL | 图片改名 / 漏导出 |
+| 5 | codes 的键不是题号时给提示 | WARN | 变体代码块（`A0612DFS` 之类）是有意的，但要看见 |
+| 6 | 有产物时跑 `verify.py` | WARN（`--strict` 时 FAIL） | 判据在别的讲次上不成立 |
+| 7 | 打印层与 `board_h` 是否配套 | WARN | 加载了 print.css 却没调限高，图会独占整页 |
+| 8 | 题卡正文不得过薄 | WARN | 只贴了骨架、没写讲解的那几张卡 |
+
+第 8 条判的是 `verify.py` 结构上抓不到的一类：一张卡可以
+**spec / code / board 三件套齐全**（在 verify 眼里完全合格），
+而正文只有两句话。阈值 550 字是从仓库 12 讲、40 多张题卡的真实字数
+分布校准出来的（充分讲解 717~4083 字，纯骨架 196~421 字），
+理由写在 `THIN_CHARS` 的注释里。
+| 8 | 有产物的题卡正文不得过薄 | WARN | 只放了骨架、没写讲解的那几张卡 |
+
+第 2 条是最值钱的一条：**AC 代码一定是个完整程序，一定含 `main`**。
+讲解片段不是。这一条能把「解析器悄悄换掉了代码」变成一句明确的红。
+
+## 两条「不判红」的取舍
+
+**① 历史产物不判红。** 仓库里的旧产物是按当时的判据建的；判据后来又加了几条
+（`图件公共类都有样式`、`标签配平`…），旧产物自然过不了。把这种事判红，
+这个脚本就会**永远红**——而「一条永远在响的 FAIL，比没有判据更糟」
+（会训练人忽略红色）。所以默认 WARN，要拿它当门禁时用 `--strict`。
+
+**② 空壳 typ 不算缺陷。** 有的课次里 `课堂笔记.typ` 只是模板占位
+（真内容在 `算法六_11笔记.typ`）。判断依据不是「0 个题号」而是
+**「typ 里有没有题干形状的 H2」**：真的一个有，解析却给 0，才是解析器坏了。
+
+用法：
+
+    python scripts/selftest.py --root ../../笔记
+    python scripts/selftest.py --root ../../笔记 --lesson 周日/0830算法四/11
+    python scripts/selftest.py --root ../../笔记 --no-verify   # 只查 typ，不跑 verify
+    python scripts/selftest.py --root ../../笔记 --selfcheck   # 反向测试它自己
+
+退出码 0 表示全部讲次通过；非 0 时逐条打印，**不要当成「产物没问题」**——
+它响说明某一讲的骨架或判据有问题，而那一讲的成品很可能是按坏骨架建的。
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import typ_skeleton  # noqa: E402
+
+try:                                   # Windows 控制台默认 GBK：print("✓") 会把整条判据带崩
+    import _console; _console.utf8()    # noqa: E402 —— 见 _console.py 的说明
+except ImportError:                    # 单独拷走某个脚本时退化为无操作
+    pass
+
+FAILS = []
+WARNS = []
+STRICT = False
+
+
+def fail(where, msg):
+    FAILS.append('%s: %s' % (where, msg))
+
+
+def warn(where, msg):
+    WARNS.append('%s: %s' % (where, msg))
+
+
+def check_typ(typ_path, lesson_dir, label):
+    """typ 骨架自检。返回 (info, 结果列表)。"""
+    raw = open(typ_path, encoding='utf-8').read()
+    info = typ_skeleton.parse(raw)
+    qs = [q for q, _, _ in info['questions']]
+
+    # 1) 至少解析出一个题号。
+    #    但「0 个」要先分清是哪种：
+    #      · typ 里**没有**题干形状的 H2 → 这是空壳 typ（模板占位），不是缺陷；
+    #      · typ 里**有**，解析却给 0 → 解析器坏了，这才是 FAIL。
+    #    「一条永远在响的 FAIL 比没有判据更糟」，空壳不该占用红色。
+    if not qs:
+        has_q_head = bool(re.search(r'^==\s+.*[A-Za-z]+\d{3,4}', raw, re.M))
+        if has_q_head:
+            fail(label, 'typ 里有题干形状的 H2，却解析出 0 个题号 —— 解析器坏了')
+        else:
+            warn(label, '是空壳 typ（只有模板标题，真内容在别的文件里），已跳过')
+        return info
+
+    # 2) 每题 AC 代码必须是完整程序
+    #    「完整」的可靠形状只有一个：含 main。讲解片段（三五行的转移式子）
+    #    一定没有。这是唯一能在**没有产物**时发现「代码被顶掉」的判据。
+    for q in qs:
+        code = info['codes'].get(q)
+        if code is None:
+            warn(label, '%s 没有 oiAssist 代码（确认是课堂没写，不是漏标）' % q)
+            continue
+        if not re.search(r'\bmain\s*\(', code):
+            fail(label, '%s 的「AC 代码」里没有 main —— 多半是正文讲解片段顶掉了真代码'
+                       '（代码标记前多了中文标签？见 pitfalls C8）' % q)
+
+    # 3) 两题代码不得完全相同：同一份代码挂在两个题号上，说明其中一个标错了
+    seen = {}
+    for q in qs:
+        code = info['codes'].get(q)
+        if not code:
+            continue
+        key = code.strip()
+        if key in seen:
+            fail(label, '%s 与 %s 的 AC 代码逐字相同 —— 有一个题号标错了'
+                       '（A0914 的代码标成 A0618 就是这么发生的）' % (seen[key], q))
+        else:
+            seen[key] = q
+
+    # 4) #image 指向的文件必须存在
+    for p in typ_skeleton.all_images(info):
+        full = os.path.normpath(os.path.join(lesson_dir, p))
+        if not os.path.exists(full):
+            fail(label, 'typ 引用了不存在的图片：%s' % p)
+
+    # 5) codes 里非题号的键：变体代码块是有意的，但必须看见
+    extra = sorted(k for k in info['codes'] if k not in set(qs))
+    if extra:
+        warn(label, 'codes 里另有 %s（变体代码块，如回溯版；不是错）' % extra)
+
+    # 6) typ 里不得残留 Markdown / LaTeX 语法（v11 新增）
+    #
+    #    这类残渣的可怕之处是**它不报错**：Typst 把 `!\[板书：A0922\](img/…)`
+    #    老实排成一行字，页面上就是那一串反斜杠（算法六第 10 讲实测：A0922 的
+    #    板书图整张丢了，只剩这行 Markdown 图片语法）；`\bmod`、`\frac`、
+    #    `\binom` 同样会原样打出来，读者看到的是「公式坏了但排版没坏」。
+    #    来源是转写/纪要往 typ 里写内容时混进了 Markdown 语法，或从别处粘贴了
+    #    LaTeX。deliverable 是学生看的笔记，这类残渣必须当 FAIL。
+    #
+    #    只挑「在 Typst 里没有任何正当用法」的形状，避免误报：
+    #    图片语法 `!\[…\](…)`、链接尾巴 `\](`、以及反斜杠命令（`\bmod` 等）。
+    #    **不要**去收 `\,` / `\ ` / `\;` 这类「转义 + 标点」：它们是 Typst 的
+    #    正常写法（`\,` 是细空格，本仓库的 typ 里满篇都是），第一版把它们当
+    #    LaTeX 残留，于是本讲自己被判了 8 处假红。
+    #    ⚠ 方括号在这里**两种写法都要收**：Typst 里想要字面的 `[` 得写 `\[`，
+    #    所以残渣常常是 `!\[…\](…\])` 这种「全转义」形态。第一版只认 `![`
+    #    不认 `!\[`，于是这一讲真出现的那行 Markdown 图片语法**没被拦下**——
+    #    判据要按「残渣实际长什么样」写，不是按它该长什么样写。
+    hits = []          # (start, end, 名称, 片段)
+    for name, pat in (
+        ('Markdown 图片语法', r'!\\?\[[^\]\n]*\\?\]\\?\([^)\n]*\)'),
+        ('Markdown 链接残留', r'\\?\]\\?\([^)\n]*\)'),
+        ('LaTeX 命令残留', r'\\[A-Za-z]{2,}(?=\s|\{|_)'),
+    ):
+        for m in re.finditer(pat, raw):
+            line_start = raw.rfind('\n', 0, m.start()) + 1
+            line = raw[line_start:raw.find('\n', m.start())]
+            if line.lstrip().startswith('//'):     # typ 的注释行里反斜杠是正常的
+                continue
+            hits.append((m.start(), m.end(), name, m.group(0)[:48]))
+    # 同一段残渣会被多条形状同时命中（`!\[x\](y)` 既是图片语法也是「链接尾巴」），
+    # 只保留最靠左、最长的那个，否则一处残渣刷出两三条，读的人会以为有好几处。
+    hits.sort(key=lambda h: (h[0], -(h[1] - h[0])))
+    residue, kept_end = [], -1
+    for start, end, name, snip in hits:
+        if start < kept_end:                       # 落在上一处残渣内部
+            continue
+        residue.append((name, snip))
+        kept_end = end
+    if residue:
+        shown = '；'.join('%s: %s' % r for r in residue[:3])
+        fail(label, 'typ 里残留 Markdown / LaTeX 语法 %d 处（页面上会原样打出来）：%s'
+                    % (len(residue), shown))
+
+    # 7) 打印层与 board_h 配套（只有写过 build.json 的讲次才判）
+    cfg_path = os.path.join(lesson_dir, '.build', 'build.json')
+    if os.path.exists(cfg_path):
+        try:
+            cfg = json.load(open(cfg_path, encoding='utf-8'))
+        except ValueError as e:
+            fail(label, 'build.json 不是合法 JSON：%s' % e)
+            cfg = {}
+        css = cfg.get('css') or []
+        if 'print.css' in css and not cfg.get('board_h'):
+            warn(label, '加载了 print.css 却没写 board_h —— 竖版板书会独占整页，'
+                        '从 140mm 起手再调（见 pitfalls B2 / D10）')
+        if cfg.get('board_h') and 'print.css' not in css:
+            warn(label, '写了 board_h 但 css 里没有 print.css —— 该旋钮会被忽略')
+
+    return info
+
+
+def _built_htmls(lesson_dir):
+    """课次目录下已构建的产物 HTML（排除纪要、排除 .build 里的临时件）。"""
+    out = []
+    for p in glob.glob(os.path.join(lesson_dir, '*.html')):
+        name = os.path.basename(p)
+        if '纪要' in name or '总结' in name:
+            continue
+        out.append(p)
+    return out
+
+
+# 「题卡正文过薄」的阈值。**这是实测校准出来的，不是拍的**：
+# 仓库里 12 讲、40 多张题卡的正文（去掉题面卡/代码/板书折叠区）字数分布——
+#   · 讲解充分的：算法七第 11 讲 2090~4083 字，算法五第 11 讲 1186~2292 字
+#   · 本讲（算法四 11）：717~1296 字
+#   · **只是骨架、没写讲解**的：196 / 265 / 408 / 421 字
+# 阈值取 550：比最薄的「讲了但简洁」（717）低一截，比最厚的骨架（421）高一截，
+# 中间留够余量，不会因为一讲写得精简就报警。
+THIN_CHARS = 550
+
+
+def check_depth(html_path, label):
+    """题卡正文是不是太薄——只放了骨架、没写讲解。
+
+    为什么这条要在 `selftest` 里、而不是 `verify.py` 里：`verify` 判的是
+    「该有的东西在不在」（spec / code / board 三件套齐全），而一条卡可以
+    **三件套齐全、正文只有两句话**——它在 verify 眼里完全合格。
+    这正是「机器全绿但讲不清」的典型，只能靠字数这种粗信号抓。
+
+    只 WARN：字数不是质量，写得简洁不是缺陷。它响的意思是
+    「这张卡可能只贴了骨架」，值得人看一眼。
+    """
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        return
+    soup = BeautifulSoup(open(html_path, encoding='utf-8').read(), 'lxml')
+    thin = []
+    for c in soup.select('section.mod[id]'):
+        # 只查**题卡**：id 是题号形状（a1295 / t0398 / cf1000a）。
+        # 知识点小节（m31 / m32 / m35）也带 pre.code，但它们的正文本来就短，
+        # 还要扣掉图件与代码——按题卡的阈值去判它们，每讲都会稳定误报。
+        if not re.fullmatch(r'(?:[a-z]+\d{3,4}[a-z0-9]*)', c.get('id') or ''):
+            continue
+        for bad in c.select('.spec, pre.code, details.board, script'):
+            bad.decompose()
+        n = len(c.get_text(' ', strip=True))
+        if n < THIN_CHARS:
+            thin.append('%s(%d 字)' % (c.get('id'), n))
+    if thin:
+        warn(label, '%s 里这些题卡正文偏薄（< %d 字，可能只贴了骨架）：%s'
+                   % (os.path.basename(html_path), THIN_CHARS, '、'.join(thin)))
+
+
+def selfcheck(root, typs):
+    """反向测试：判据从没红过，就等于没有判据。
+
+    造两份坏 typ，确认第 2 条（代码里没 main）与第 3 条（两题代码相同）
+    真的会红，同时**好 typ 必须绿**——只测「坏的要红」会漏掉「好的也红」
+    这种过度敏感。
+
+    用例构造有一个必须注意的点：拿**已经被 C8 修好**的 typ 去做
+    「标记前加中文标签」的实验是**空转**的——解析器现在认得出那种写法了，
+    判据当然不红。所以用例要改成复刻**仍然存在**的失效面：
+    某题压根没导出代码，正文里的讲解片段顶上来。这条教训本身就值得记：
+    **反向测试的用例也要跟着修复一起更新，否则它会变成一句「验证过了」。**
+    """
+    if not typs:
+        sys.exit('--selfcheck 需要一份真实 typ 作为底稿（root 下没找到 课堂笔记.typ）')
+    # 挑代码块最多的那一讲做底稿：它最像「老师真会写」的样子
+    def n_blocks(t):
+        return len(typ_skeleton.parse(open(t, encoding='utf-8').read())['codes'])
+    src = max(typs, key=n_blocks)
+    good = open(src, encoding='utf-8').read()
+    lesson_dir = os.path.dirname(src)
+    if not typ_skeleton.parse(good)['codes']:
+        sys.exit('底稿 %s 里没有代码块，无法做反向测试' % src)
+
+    img_dir = os.path.abspath(os.path.join(lesson_dir, 'img')).replace('\\', '/')
+    probe = tempfile.mkdtemp(prefix='selftest_case_')
+
+    def write(tag, text):
+        d = os.path.join(probe, tag)
+        os.makedirs(d, exist_ok=True)
+        # 图片改绝对路径（Windows 上 symlink 要管理员权限，不能靠它模拟目录结构）
+        open(os.path.join(d, '课堂笔记.typ'), 'w', encoding='utf-8').write(
+            text.replace('#image("img/', '#image("%s/' % img_dir))
+        return d
+
+    # 取第一段被标记的代码，把它换成一段没有 main 的片段
+    m = re.search(r'^// >>> .*?oiAssist:note:code:(\S+)\s*$', good, re.M)
+    m2 = re.search(r'^// <<< .*?oiAssist:note:code:%s\s*$' % re.escape(m.group(1)),
+                   good, re.M)
+    bad_main = (good[:m.start()]
+                + '```cpp\nint v = lowbit(i);\nans += v;\n```\n'
+                + good[m2.end():])
+
+    # 把第二题的代码块内容替换成第一题的（模拟题号标错）
+    qs = [q for q, _, _ in typ_skeleton.parse(good)['questions']]
+    bad_dup = None
+    if len(qs) >= 2:
+        def block_of(qid):
+            a = re.search(r'^// >>> .*?oiAssist:note:code:%s\s*$' % qid, good, re.M)
+            b = re.search(r'^// <<< .*?oiAssist:note:code:%s\s*$' % qid, good, re.M)
+            return (a, b) if a and b else (None, None)
+        (a1, b1), (a2, b2) = block_of(qs[0]), block_of(qs[1])
+        if a1 and a2:
+            bad_dup = (good[:a2.start()]
+                       + good[a1.start():b1.start()].replace(qs[0], qs[1])
+                       + good[b2.start():])
+
+    cases = [('好 typ 必须绿', good, 0), ('代码里没有 main', bad_main, 1)]
+    if bad_dup is not None:
+        cases.append(('两题代码相同', bad_dup, 1))
+
+    # v11：第 6 条（Markdown / LaTeX 残渣）也要有反向用例。
+    # 这条判据的两个实现细节都是踩出来才对的（见 pitfalls A10）：
+    #   ① 残渣常是「全转义」形态 `!\[…\](…)`，只认 `![` 会空转；
+    #   ② 不能顺带收 `\,`（Typst 的细空格，底稿里满篇都是），否则好 typ 也红。
+    # 这一格同时把 ② 验了：底稿里有 `\,` 时必须仍然判绿。
+    m3 = re.search(r'^= ', good, re.M)
+    bad_residue = None
+    if m3:
+        bad_residue = (good[:m3.end()]
+                       + '\n板书残渣：!\\[板书：A0922 集合求和\\](img/A0922\\_集合求和.png)\n'
+                         '系数是 $ binom(k,m) \\bmod 10007 $\n'
+                       + good[m3.end():])
+        cases.append(('正文残留 Markdown/LaTeX', bad_residue, 1))
+
+    print('=== selftest 反向测试（底稿 %s）==='
+          % os.path.relpath(src, root).replace('\\', '/'))
+    problems = []
+    for name, text, want in cases:
+        d = write(str(len(problems)) + name[:4], text)
+        # 只查 typ 骨架：产物与这条判据无关，跑 verify 会引入无关噪声
+        r = subprocess.run([sys.executable, os.path.abspath(__file__),
+                            '--root', d, '--lesson', '.', '--no-verify'],
+                           capture_output=True, text=True,
+                           encoding='utf-8', errors='replace')
+        ok = (r.returncode == 0) == (want == 0)
+        print('  %-18s exit=%d 期望=%d  %s'
+              % (name, r.returncode, want, '✓' if ok else '✗'))
+        if not ok:
+            problems.append(name)
+            for ln in r.stdout.split('\n'):
+                t = ln.strip()
+                if t.startswith(('✗', '- ')) or t.startswith('  -'):
+                    print('      ' + t)
+
+    shutil.rmtree(probe, ignore_errors=True)
+    if problems:
+        print('✗ 与预期不符：%s（判据或本脚本有问题，别当成「产物没问题」）'
+              % problems)
+        return 1
+    print('✓ 全部按预期：坏 typ 变红 / 好 typ 判绿')
+    return 0
+
+
+def run_verify(html_path, typ_path):
+    """跑一次 verify.py，返回 CompletedProcess。
+
+    单独抽出来是为了**并行**：12 讲里 14 份历史产物，串行要 13 s，
+    而它们之间没有任何依赖（每份只读自己那个 HTML + typ）。
+    v12 起 `main()` 用线程池并发跑这一层，其余（解析 typ / 逐讲打印）保持串行，
+    这样输出顺序仍然和串行时一模一样。
+    """
+    return subprocess.run([sys.executable, os.path.join(HERE, 'verify.py'),
+                           html_path, '--typ', typ_path],
+                          capture_output=True, text=True,
+                          encoding='utf-8', errors='replace')
+
+
+def check_product(html_path, typ_path, label, result=None):
+    """对已有产物跑 verify.py —— 判据换一讲还成不成立。
+
+    默认只 WARN：仓库里的旧产物是按当时的判据建的，后来加的判据
+    （`图件公共类都有样式`、`标签配平`…）自然过不了。把这种事判红，
+    这个脚本就会永远红，而「永远在响的 FAIL」会被训练成视而不见。
+    要当门禁用 `--strict`。
+    """
+    r = result if result is not None else run_verify(html_path, typ_path)
+    if r.returncode == 0:
+        return True
+    red = [ln.strip() for ln in r.stdout.split('\n')
+           if ln.rstrip().endswith('✗') and '结果' not in ln and '项未通过' not in ln]
+    msg = '%s 未通过 verify：%s' % (os.path.basename(html_path),
+                                    ('；'.join(red))[:110] or r.stderr.strip()[:110])
+    (fail if STRICT else warn)(label, msg + ('' if STRICT else '（历史产物，按当时判据建的）'))
+    return False
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--root', default='.', help='笔记仓库根目录（向下找 课堂笔记.typ）')
+    ap.add_argument('--lesson', action='append', default=None,
+                    help='只测这些相对路径的课次，可重复；省略=全部')
+    ap.add_argument('--no-verify', action='store_true', help='只查 typ 骨架，不跑 verify')
+    ap.add_argument('--strict', action='store_true',
+                    help='把「历史产物未通过 verify」也算 FAIL（当门禁用时）')
+    ap.add_argument('--selfcheck', action='store_true',
+                    help='反向测试：造两份坏 typ，确认第 2、3 条判据真的会红')
+    a = ap.parse_args()
+
+    global STRICT
+    STRICT = a.strict
+
+    root = os.path.abspath(a.root)
+    typs = sorted(glob.glob(os.path.join(root, '**', '课堂笔记.typ'), recursive=True))
+
+    if a.selfcheck:
+        return selfcheck(root, typs)
+
+    if a.lesson:
+        want = [os.path.normpath(os.path.join(root, x)).lower() for x in a.lesson]
+        typs = [t for t in typs
+                if os.path.normpath(os.path.dirname(t)).lower() in want]
+    if not typs:
+        sys.exit('没找到 课堂笔记.typ（root=%s）' % root)
+
+    print('=== 跨讲次自检：%d 讲 ===' % len(typs))
+
+    # ---- 第一遍：解析 typ（快，串行）+ 收集「产物 × typ」的 verify 任务 ----
+    plan = []                       # [(label, info, products)]
+    jobs = []                       # [(html, typ)]，与 plan 里的 products 顺序一致
+    for typ in typs:
+        lesson_dir = os.path.dirname(typ)
+        label = os.path.relpath(lesson_dir, root).replace('\\', '/')
+        info = check_typ(typ, lesson_dir, label)
+        products = [] if a.no_verify else _built_htmls(lesson_dir)
+        plan.append((label, info, products))
+        for h in products:
+            jobs.append((h, typ))
+
+    # ---- 第二遍：verify 并发跑（每份产物互不依赖）----
+    results = {}
+    if jobs:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as ex:
+            futs = {ex.submit(run_verify, h, t): i
+                    for i, (h, t) in enumerate(jobs)}
+            for f, i in futs.items():
+                try:
+                    results[i] = f.result()
+                except Exception as e:             # noqa: BLE001
+                    results[i] = None
+                    warn('?', '并行跑 verify 时出错：%s' % e)
+
+    # ---- 第三遍：按原顺序落结果、逐讲打印 ----
+    n_ok = 0
+    ji = 0
+    for label, info, products in plan:
+        before = len(FAILS)
+        for h in products:
+            res = results.get(ji)
+            if res is None:                        # 并行那一步没拿到结果：退回串行
+                check_product(h, jobs[ji][1], label)
+            else:
+                check_product(h, None, label, result=res)
+            check_depth(h, label)
+            ji += 1
+        ok = len(FAILS) == before
+        n_ok += ok
+        print('  %-28s %s  %d 题 / %d 图 / %d 代码%s'
+              % (label, '✓' if ok else '✗',
+                 len(info['questions']), len(typ_skeleton.all_images(info)),
+                 len(info['codes']),
+                 '' if not products else ' / 产物 %d 份' % len(products)))
+
+    print('\n' + '=' * 66)
+    for w in WARNS:
+        print('! %s' % w)
+    if FAILS:
+        print('✗ %d 项未通过（%d 讲通过 / 共 %d 讲）：' % (len(FAILS), n_ok, len(typs)))
+        for f in FAILS:
+            print('  -', f)
+        print('\n注意：某讲骨架坏了，它的**成品也可能是按坏骨架建的**——'
+              '别只看产物绿不绿。')
+        return 1
+    print('✓ %d 讲全部通过%s' % (n_ok, '（%d 项提示）' % len(WARNS) if WARNS else ''))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

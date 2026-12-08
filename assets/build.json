@@ -1,0 +1,69 @@
+{
+  "_comment": "build.py 的配置示例。复制到 <课次>/.build/build.json 后按实际题号改。",
+  "typ": "课堂笔记.typ",
+  "out": "",
+  "img_dir": "img",
+  "parts": [
+    "template.html",
+    "part3a.html",
+    "part3b.html",
+    "part3c.html",
+    "part5.html"
+  ],
+  "css": [
+    "base.css",
+    "extra.css",
+    "figure.css"
+  ],
+  "_css_comment": "顺序有意义：base → extra → [lesson] → figure → [print]。lesson.css 是本讲独有的版式修正（可选），见 references/html-structure.md。**print.css 默认不加载**——交付物是 HTML，没人打印时它只会让产物多 11 KB 且掩盖「屏幕层才是真交付物」这件事。确实要打印时再加回来，并把它放最后。",
+  "_shell_comment": "可选。写了这一段，template.html 里放 <!--__SHELL__--> 即可自动生成首屏/meta/TOC（TOC 题号从 typ 推）。不写则三块手写，行为与旧版一致。",
+  "js": "app.js",
+  "_codes_comment": "键=题号，值=该题 AC 代码在 课堂笔记.typ 中的序号（从 0 起）。顺序必须与 typ 里 ```cpp 出现的先后一致。",
+  "codes": {
+    "A1487": 0,
+    "A0921": 1,
+    "A0687": 2,
+    "A0932": 3,
+    "A0689": 4
+  },
+  "_snippets_comment": "非完整 AC 代码的片段，比如 ST 表查询那两行。键名对应 <!--__<键>__--> 占位符。",
+  "snippets": {
+    "CODE_QUERY": "int k = log2(R - L + 1);   // 区间内最大的 2 的幂\ncout << max(f[L][k], f[R - (1 << k) + 1][k]) << \"\\n\";"
+  },
+  "_svg_comment": "键=占位符名，值=纪要 figure 的 data-visual-id。",
+  "svg": {
+    "SVG_BOARD": "board-constraint-map",
+    "SVG_QUEEN": "queen-playground-demo",
+    "SVG_DIAG": "diag-mask-shift-map",
+    "SVG_DIVIDE": "divide-vs-double-map",
+    "SVG_POWBIN": "pow-bin-split-map",
+    "SVG_FPDEMO": "fastpow-step-demo",
+    "SVG_RMQ": "rmq-complexity-bars",
+    "SVG_MERGE": "st-merge-map",
+    "SVG_STSPLIT": "st-split-transfer-map",
+    "SVG_STQUERY": "st-query-overlap-map"
+  },
+  "_images_comment": "键=占位符名，值=img 目录下的文件名。",
+  "images": {
+    "IMG_A1487": "A1487_棋盘挑战.png",
+    "IMG_A0921": "A0921_快速幂___取余运算.png",
+    "IMG_A0687": "A0687_ST表1.png",
+    "IMG_A0687P2": "A0687_ST表1-p2.png",
+    "IMG_A0932": "A0932_忠诚.png",
+    "IMG_A0689": "A0689_质量检测.png",
+    "IMG_KG1": "知识纲要.png",
+    "IMG_KG2": "知识纲要-p2.png"
+  },
+  "alts": {
+    "IMG_A1487": "A1487 棋盘挑战 · 课堂板书",
+    "IMG_A0921": "A0921 快速幂 · 课堂板书",
+    "IMG_A0687": "A0687 ST表1 · 课堂板书（第 1 页）",
+    "IMG_A0687P2": "A0687 ST表1 · 课堂板书（第 2 页）",
+    "IMG_A0932": "A0932 忠诚 · 课堂板书",
+    "IMG_A0689": "A0689 质量检测 · 课堂板书",
+    "IMG_KG1": "知识纲要 · 第 1 页",
+    "IMG_KG2": "知识纲要 · 第 2 页"
+  },
+  "_board_h_comment": "**只在加载了 print.css 时才有意义**（板书图打印限高）。从 140mm 起手，跑 iterate.py --pdf 看「半空页」是否为 0 再微调。不打印就别填——它注入的是一条 @media print 规则，屏幕层完全不受影响。",
+  "_board_h_default": ""
+}

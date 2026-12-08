@@ -1,0 +1,645 @@
+#!/usr/bin/env python3
+"""一条命令生成 `.build/` 的**机械骨架**，人只写讲解。
+
+## 解决什么
+
+算法四第 11 讲实测：手写产物约 61 KB，其中
+
+| 部分 | 字节 | 性质 |
+| --- | --- | --- |
+| `base/extra/print.css` | 38.7 KB | 跨讲复用，复制即可 |
+| `figure.css` | 30.7 KB | `gen_figure_css.py` 生成 |
+| `build.json` | 5.9 KB | **配置，可推**（图/代码/题面卡的键全由 typ 决定） |
+| `app.js` | 9.4 KB | **从纪要脚本抄**，只删一段 |
+| 5 个 HTML 分段 | 22.3 KB | 其中**机械骨架 73%**，讲解正文只占 27% |
+| `lesson.css` | 2.3 KB | 大部分讲次为空 |
+
+也就是说「从零写到能构建」这一小时里，**只有约 6 KB 是真正需要人想的**。
+本脚本把那 73% 一次生成完，留下的每一处都是显式 `TODO`。
+
+## 产物
+
+```
+.build/build.json        图/代码/题面卡的键全部按 typ 推好
+.build/template.html     head + shell + PART 1
+.build/part2.html …      其余 PART，一 PART 一个文件
+.build/app.js            纪要脚本（自动删掉「给 pre.code 重新着色」那段）
+.build/lesson.css        .todo 高亮 + 本讲修正的位置
+.build/base.css 等       从 assets 复制
+```
+
+生成完**立刻能构建**（`iterate.py --fast`），只是页面上到处是黄色 TODO。
+
+## TODO 是可见的、可数的
+
+标记统一写成 `<p class="todo">TODO 题意：…</p>`：
+
+- **可见**：`.todo` 有黄色底，联系图上一眼看出还剩多少没写；
+- **可数**：`verify.py` 会报「残留 TODO N 处」，`iterate.py` 把它单独列出来。
+
+比 `<!-- 注释 -->` 好在「人不会忘」，比留空好在「机器数得清」。
+
+## 用法
+
+```bash
+python scripts/scaffold.py --root <课次目录>          # 生成
+python scripts/scaffold.py --root . --force          # 覆盖已有
+python scripts/scaffold.py --root . --dry-run        # 只看会写哪些文件
+```
+
+前置：`.recap/*.html`（抓过纪要）、`.build/svg/*.html`（`extract_figures.py`）、
+`.build/spec/*.spec.html`（`gen_spec.py`）。缺哪个会明确说，并给出该跑的命令。
+"""
+import argparse
+import glob
+import html as htmllib
+import json
+import os
+import re
+import shutil
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import typ_skeleton  # noqa: E402
+import gen_plan  # noqa: E402
+import typst_html  # noqa: E402  —— v14：把 typ 的「思路分析」预填进题卡
+
+try:                                   # Windows 控制台默认 GBK：print("✓") 会把整条判据带崩
+    import _console; _console.utf8()    # noqa: E402 —— 见 _console.py 的说明
+except ImportError:                    # 单独拷走某个脚本时退化为无操作
+    pass
+
+ASSETS = os.path.join(HERE, '..', 'assets')
+# 跨讲复用的四份样式（figure.css 由 gen_figure_css.py 生成，不在这里）
+COPY_CSS = ('base.css', 'extra.css', 'print.css')
+
+
+def read(p):
+    with open(p, encoding='utf-8') as f:
+        return f.read()
+
+
+def write(p, s):
+    os.makedirs(os.path.dirname(os.path.abspath(p)) or '.', exist_ok=True)
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(s)
+
+
+def todo(kind, hint):
+    """统一 TODO 标记。可见（.todo 有底色）、可数（verify 扫这个类名）。"""
+    return '<p class="todo">TODO %s：%s</p>' % (kind, hint)
+
+
+# ---------------- 素材收集 ----------------
+
+
+def load_figures(svg_dir):
+    """`.build/svg/*.html` → [{id, title, type, interactive}]，保持文档顺序不可得，
+    就按文件名字典序（与 extract_figures 的落盘顺序一致，够用）。"""
+    out = []
+    for p in sorted(glob.glob(os.path.join(svg_dir, '*.html'))):
+        s = read(p)
+        vid = re.search(r'data-visual-id="([^"]+)"', s)
+        if not vid:
+            continue
+        out.append({
+            'id': vid.group(1),
+            'title': (re.search(r'data-visual-title="([^"]*)"', s) or
+                      re.match(r'', '')).group(1) if re.search(
+                          r'data-visual-title="([^"]*)"', s) else vid.group(1),
+            'type': (re.search(r'data-visual-type="([^"]*)"', s).group(1)
+                     if re.search(r'data-visual-type="([^"]*)"', s) else ''),
+            'interactive': bool(re.search(r'<(button|input)\b', s)),
+            # v14：图注预填用——纪要把它写成「这张图想说明什么」
+            'relation': ((re.search(r'data-visual-relation="([^"]*)"', s) or
+                          re.match(r'()', '')).group(1)
+                         if re.search(r'data-visual-relation="([^"]*)"', s) else ''),
+        })
+    return out
+
+
+def assign_figures(figs, questions):
+    """figure → 题号（或 None）。复用 gen_plan 的匹配逻辑，理由见那个文件。"""
+    for f in figs:
+        key = gen_plan.ROLE_PREFIX.sub('', f['id'])
+        q, _n, sc = gen_plan.match_question(key + ' ' + f['title'], questions)
+        q2, _n2, sc2 = gen_plan.match_question(f['title'], questions)
+        if sc2 > sc:
+            q, sc = q2, sc2
+        # 分数太低就当没匹配上：宁可留给「图解」汇总区，也别硬塞进错题卡
+        f['q'] = q if sc >= 2 else None
+    return figs
+
+
+# ---------------- app.js ----------------
+
+
+def build_app_js(recap_html):
+    """从纪要里抠脚本，并删掉「给所有 pre.code 重新着色」那一段。
+
+    那一段在纪要里是对的（纪要的 pre.code 是纯文本），但成品里的 AC 代码块是
+    `build.py` 生成的 `<span class="cl"><span class="ln">…` 结构，再过一遍字符串
+    替换会把行号、着色、复制按钮依赖的 DOM 全打散——页面看着还行，复制按钮废了。
+    这是「页面正常、功能静默失效」，只能从源头删。
+    """
+    scripts = re.findall(r'(?s)<script[^>]*>(.*?)</script>', recap_html)
+    if not scripts:
+        return None, '纪要里没有 <script>（这一讲可能没有交互 Demo）'
+    js = max(scripts, key=len)
+    # 去掉 pre.code 着色块：从 Array.prototype.forEach.call(document.querySelectorAll('pre.code')
+    # 开始，到与之配对的 }); 结束
+    pat = re.compile(
+        r'/\*[^*]*pre\.code[^*]*\*/.*?\n\}\);\s*', re.S)
+    js2, n = pat.subn('', js)
+    if n == 0:
+        # 换个锚点再试：没有注释包裹的写法
+        pat = re.compile(r'Array\.prototype\.forEach\.call\(document\.querySelectorAll'
+                         r"\('pre\.code'\).*?\n\}\);\s*", re.S)
+        js2, n = pat.subn('', js)
+    header = (
+        '\n/* ===== 从录音纪要继承的交互脚本（scaffold.py 自动生成）=====\n'
+        '   与纪要原脚本的唯一差别：删掉了末尾「给所有 pre.code 重新着色」那一段。\n'
+        '   纪要里的 pre.code 是纯文本，这么做没问题；成品里的代码块是\n'
+        '   `<span class="cl"><span class="ln">…` 结构，再走一遍字符串替换会把行号、\n'
+        '   着色、复制按钮依赖的 DOM 打散——页面看着正常、复制按钮静默失效。 */\n')
+    note = ('' if n else
+            '\n/* 注意：没找到 pre.code 着色块（纪要这一版可能没有），原样保留。 */\n')
+    return header + note + js2, None
+
+
+# ---------------- HTML 生成 ----------------
+
+
+def qhead(qid, qname):
+    return ('    <div class="qhead">\n'
+            '      <span class="qid">%s</span>\n'
+            '      <h3 class="qtitle">%s</h3>\n'
+            '      <span class="qtag">TODO 标签</span>\n'
+            '    </div>\n' % (qid, htmllib.escape(qname)))
+
+
+def img_details(img_keys, imgs_by_key):
+    """一个 details.board 装这张题的全部板书图。"""
+    body = '\n'.join('<!--__%s__-->' % k for k in img_keys)
+    return ('\n    <details class="board">\n'
+            '      <summary>课堂板书（点击展开）</summary>\n'
+            '      <div class="board-body">\n%s\n      </div>\n'
+            '    </details>\n' % body)
+
+
+def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None):
+    """一张题卡的完整骨架：题意 → 思路 → 图解 → 易错 → 代码 → 板书。
+
+    `pre` 是 `typst_html.parse_lesson()` 里这道题的那一项（v14）：
+    题型/思路/易错**直接从教师 typ 预填**，人只剩「核对 + 补课堂原话 + 搬图」。
+    填不出内容的格子仍然留黄底 TODO——它比空白好，比错内容更好。
+    """
+    pre = pre or {}
+    L = []
+    L.append('\n  <section class="mod" id="%s">' % qid.lower())
+    L.append(qhead(qid, qname))
+    if pre.get('purpose'):
+        L.append('    <!-- prefill：以下三段摘自 typ 的「思路分析」，交付前核对一遍 -->')
+        L.append('    %s' % pre['purpose'])
+    else:
+        L.append('    ' + todo('题意', '一句话说清这题让你做什么（1~2 句，别抄题面）'))
+    if spec_ok:
+        L.append('\n<!--__SPEC_%s__-->\n' % qid)
+    else:
+        L.append('\n    <div class="callout note"><span class="ico">缺题面卡</span>'
+                 '<span>先跑 <code>gen_spec.py</code> 生成 <code>%s.spec.html</code>，'
+                 '再把本行换成 <code>&lt;!--__SPEC_%s__--&gt;</code>。</span></div>\n'
+                 % (qid, qid))
+
+    # 思路：多数题是「怎么做 / 为什么对」两段
+    if pre.get('body'):
+        L.append('    <h4 class="sub">思路分析</h4>')
+        L.append(pre['body'])
+    else:
+        L.append('    <h4 class="sub">TODO 思路小标题</h4>')
+        L.append('    ' + todo('思路', '这段讲清「怎么想到的」，不是复述题面'))
+
+    # 图解 / 交互：按匹配到的顺序放
+    for f in figs:
+        tag = '交互' if f['interactive'] else '图解'
+        L.append('\n    <!-- %s：%s -->' % (tag, f['title']))
+        L.append('<!--__SVG_%s__-->\n' % f['id'].upper().replace('-', '_'))
+        if not f['interactive']:
+            # 图注预填：纪要自己给的 `data-visual-relation` 就是「这张图想让人看见什么」。
+            # 它比空白强得多，也比 TODO 强——人只需删半句、改语气（v14）。
+            rel = (f.get('relation') or '').strip()
+            if rel:
+                L.append('    <!-- prefill：图注取自纪要的 data-visual-relation，改口语 -->')
+                L.append('    <p class="fig-note">%s</p>' % htmllib.escape(rel))
+            else:
+                L.append('    ' + todo('图解说明', '一句话点出这张图想让人看见什么'))
+
+    if pre.get('warns'):
+        L.extend('\n    ' + w for w in pre['warns'])
+    else:
+        L.append('\n    <div class="callout warn">\n'
+                 '      <span class="ico">易错点</span>\n'
+                 '      <span>TODO 易错点：2~4 条，用 ①②③ 编号，写「会怎么错 + 怎么发现」</span>\n'
+                 '    </div>\n')
+
+    L.append('    <h4 class="sub">代码实现</h4>')
+    # **变体块排在 AC 代码前面**。verify.py 取该卡片**最后**一段 pre.code 与
+    # typ 比对——把 A0612DFS（回溯版）放在 AC 代码之后，比对对象就变成了回溯版，
+    # 「代码逐字」立刻全红（scaffold 第一版就这么错的，实测 A0612/A0618 两题报红）。
+    # 这个顺序同时也是讲课顺序：先看旧写法，再看优化版。
+    # codes 的排列是 [题号, 变体1, 变体2…]，所以「最后那个」是变体，
+    # 要把它提到前面去——不能靠切片顺序，得显式拿「题号同名那一段」当 AC 代码。
+    main = [k for k in codes if not any(k != x and k.startswith(x) for x in codes)]
+    variants = [k for k in codes if k not in main]
+    for k in variants:
+        L.append('    <p class="code-note"><b>变体</b> · %s</p>' % k)
+        L.append('<!--__CODE_%s__-->\n' % k)
+    for k in main:
+        L.append('<!--__CODE_%s__-->' % k)
+    L.append('')
+    L.append(img_details(img_keys, None))
+    L.append('  </section>')
+    return '\n'.join(L)
+
+
+def _first_sentence(html_text, limit=44):
+    """取第一句当副标题（v14：预填节能省一句是一句）。"""
+    t = re.sub(r'<[^>]+>', '', html_text or '')
+    t = re.sub(r'\s+', ' ', t).strip()
+    m = re.match(r'.{6,%d}?[。！？；]' % limit, t)
+    return (m.group(0) if m else t[:limit]).strip()
+
+
+def part_section(idx, name, body, sub=''):
+    """一个 PART。副标题必须包在 .part-txt 里（否则会被挤成竖排，见 pitfalls B0d）。"""
+    return ('\n<!-- ==================== PART %d · %s ==================== -->\n'
+            '<section class="part" id="part%d">\n'
+            '  <div class="part-head">\n'
+            '    <span class="part-no">PART %d</span>\n'
+            '    <div class="part-txt">\n'
+            '      <h2>%s</h2>\n'
+            '      <p class="part-sub">%s</p>\n'
+            '    </div>\n'
+            '  </div>\n'
+            '%s\n'
+            '</section>\n' % (idx, name, idx, idx, htmllib.escape(name),
+                              htmllib.escape(sub or 'TODO 一句话概括这一段讲什么'),
+                              body))
+
+
+def generic_section(name, figs, img_keys, pre_body=''):
+    """非题目的 PART（学习目标 / 知识纲要 / 作业布置 / 下节预告）。
+
+    `pre_body`（v14）：教师 typ 里这一节已经有正文时直接预填，
+    人只改语气——「学习目标 / 作业布置 / 下节预告」这三节以前每次都要重打一遍。
+    """
+    L = ['  <section class="mod">']
+    if pre_body.strip():
+        L.append('    <!-- prefill：本节正文取自 typ 的「= %s」 -->' % name)
+        L.append(pre_body)
+    else:
+        L.append('    ' + todo(name, '这一段的内容'))
+    for f in figs:
+        L.append('\n    <!-- 图解：%s -->' % f['title'])
+        L.append('<!--__SVG_%s__-->\n' % f['id'].upper().replace('-', '_'))
+        if not f['interactive']:
+            rel = (f.get('relation') or '').strip()
+            if rel:
+                L.append('    <!-- prefill：图注取自纪要的 data-visual-relation -->')
+                L.append('    <p class="fig-note">%s</p>' % htmllib.escape(rel))
+            else:
+                L.append('    ' + todo('图解说明', '一句话点出这张图想让人看见什么'))
+    if img_keys:
+        L.append(img_details(img_keys, None))
+    L.append('  </section>')
+    return '\n'.join(L)
+
+
+# ---------------- build.json ----------------
+
+
+def build_json(info, figs, questions, spec_ids, cfg_path, shell_text):
+    title = info.get('title') or ''
+    course = info.get('course') or ''
+    m = re.match(r'^(第\s*\d+\s*讲)\s*[·:： ]?\s*(.*)$', title)
+    lesson_no, topic = (m.group(1), m.group(2)) if m else ('', title)
+    # 日期直接取 typ 的 `date: "…"`（`shell_text` 就是 typ 全文）
+    md = re.search(r'date:\s*"([^"]+)"', shell_text or '')
+    shell_date = md.group(1).strip() if md else ''
+
+    svg_map, imgs, alts = {}, {}, {}
+    for f in figs:
+        svg_map['SVG_%s' % f['id'].upper().replace('-', '_')] = f['id']
+    for key, path, alt in cfg_path:
+        imgs[key] = os.path.basename(path)
+        alts[key] = alt
+
+    # 题号 → 图/代码 的键全部按 typ 推，不手抄
+    parts = ['template.html'] + ['part%d.html' % (i + 2)
+                                 for i in range(len(info['parts']) - 1)]
+    return {
+        'typ': '课堂笔记.typ',
+        'img_dir': 'img',
+        'out': '',
+        'spec_dir': 'spec',
+        'parts': parts,
+        'css': ['base.css', 'extra.css', 'lesson.css', 'figure.css', 'print.css'],
+        'js': 'app.js',
+        'board_h': '140mm',
+        'shell': {
+            # 能推的一律推掉（v14）：kicker 的主题就是 typ 标题去掉「第N讲」，
+            # 时间就是 typ 的 date 字段，目录首项就是第一个 PART 的名字。
+            # 以前这三处也是 `TODO …`，人得回头翻 typ 再填一遍。
+            'kicker': 'ALGO NOTE · %s · %s' % (course, topic or 'TODO 主题'),
+            'sub': 'TODO 一句话概括这一讲的主线（30~50 字）',
+            'description': 'TODO 给搜索引擎 / 分享卡片看的摘要（80~120 字）',
+            'meta': {'教师': '吴老师'},
+            'date': shell_date or 'TODO 年月',
+            'toc_first': (info['parts'][0] if info.get('parts') else 'TODO 首项'),
+            'toc_extra': [],
+            'glyph': False,
+        },
+        'svg': svg_map,
+        'images': imgs,
+        'alts': alts,
+    }
+
+
+def lesson_css():
+    return """/* ===== lesson.css —— 本讲专有的版式修正 =====
+   只放「这一讲才需要」的东西；公共层（base/extra）不动，图件层（figure）不动。
+   顺序：base → extra → lesson → figure → print。 */
+
+/* ---------- TODO 高亮（scaffold.py 生成）----------
+   还没写的段落标成黄色底。联系图上一眼看出还剩多少没写，
+   交付前必须清零：verify.py 会报「残留 TODO N 处」。 */
+.todo{background:var(--amber-soft);border:1px dashed var(--amber-strong);
+  border-radius:6px;padding:7px 11px;margin:8px 0;font-size:13.5px;
+  color:var(--amber-deep);font-weight:700}
+.qtag{font-family:var(--font-mono)}
+@media print{.todo{background:#fff !important;border:1px dashed #999 !important}}
+"""
+
+
+# ---------------- 主流程 ----------------
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--root', default='.')
+    ap.add_argument('--build-dir', default='.build')
+    ap.add_argument('--force', action='store_true', help='覆盖已存在的分段文件')
+    ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--prefill', action='store_true',
+                    help='把 typ 的「思路分析」正文与 #warn 块预填进题卡（v14）。'
+                         '不传就只有黄底 TODO——旧行为，留给「typ 里本来没有讲解」的课次')
+    a = ap.parse_args()
+
+    root = os.path.abspath(a.root)
+    bdir = os.path.join(root, a.build_dir)
+    typ_path = os.path.join(root, '课堂笔记.typ')
+    if not os.path.exists(typ_path):
+        sys.exit('找不到 %s' % typ_path)
+    info = typ_skeleton.parse(read(typ_path))
+    # v14：教师 typ 里已经写好的「思路 / 易错点」直接预填，人不再重打一遍。
+    # 这是「完善笔记」从 20+ 分钟压到 10 分钟内的主要一步（见 brief 的说明）。
+    pre = typst_html.parse_lesson(read(typ_path)) if a.prefill else {}
+    pre_secs = typst_html.parse_sections(read(typ_path)) if a.prefill else {}
+
+    # ---- 前置检查：缺什么就明确说，别让人从报错里倒推 ----
+    svg_dir = os.path.join(bdir, 'svg')
+    spec_dir = os.path.join(bdir, 'spec')
+    recaps = sorted(glob.glob(os.path.join(root, '.recap', '*.html')))
+    missing = []
+    if not glob.glob(os.path.join(svg_dir, '*.html')):
+        missing.append('  .build/svg/ 空 —— 先跑 extract_figures.py')
+    if not recaps:
+        missing.append('  .recap/ 空 —— 先跑 qq_recap.py 抓纪要')
+    if missing:
+        sys.exit('前置材料不足：\n' + '\n'.join(missing))
+    if not info['questions']:
+        sys.exit('typ 里没解析出题号 —— 先看 selftest.py 是不是报「空壳 typ」')
+
+    figs = assign_figures(load_figures(svg_dir), info['questions'])
+    spec_ids = {os.path.basename(p).split('.')[0]
+                for p in glob.glob(os.path.join(spec_dir, '*.spec.html'))}
+    app_js, app_note = build_app_js(read(recaps[-1]))
+
+    # ---- 图：typ 里每张图 → 一个键；题卡的进板书，section 的进对应 PART ----
+    cfg_path = []
+    img_keys_by_q, img_keys_by_sec = {}, {}
+    n = 0
+    for key, paths in info['images'].items():
+        keys = []
+        for p in paths:
+            n += 1
+            k = 'IMG_%02d' % n
+            base = os.path.basename(p)
+            # alt 用文件名去掉扩展名与题号前缀，可读即可；人工可再改
+            alt = re.sub(r'\.\w+$', '', base).replace('_', ' ')
+            cfg_path.append((k, p, alt))
+            keys.append(k)
+        if key.startswith('section:'):
+            img_keys_by_sec[key.split(':', 1)[1]] = keys
+        else:
+            img_keys_by_q[key] = keys
+
+    # ---- 分段：PART 1 进 template，其余一个 PART 一个文件 ----
+    parts = info['parts']
+    questions = info['questions']
+    code_keys = {q: [q] for q, _, _ in questions if q in info['codes']}
+    # 变体代码块（A0612DFS 之类）挂到题号前缀相同的那道题后面
+    for k in info['codes']:
+        if k in code_keys or k in {q for q, _, _ in questions}:
+            continue
+        for q, _, _ in questions:
+            if k.startswith(q):
+                code_keys.setdefault(q, []).append(k)
+                break
+
+    # 未匹配到题目的 figure：**统一丢进一个显式的「图解（待归位）」PART**。
+    #
+    # 不猜。「猜名字最像的 PART」试过两版，都错：
+    #   · 挂到有题目的 PART 上 → 那个分支只渲染「属于该题的图」，全部静默丢掉
+    #     （`figure.dv 0 个`）；
+    #   · 挂到「没有题目的 PART」里 → 本讲 9 个图**全塞进了「学习目标」**，
+    #     因为纪要的 figure 标题是「食材选择枚举演示」这种，与 PART 名
+    #     「知识纲要」的中文二元组一个都不重合，`best` 永远是 None，
+    #     于是全落到 `free_parts[0]`。
+    #
+    # 这类讲次的纪要**按概念组织、不按题目组织**（本讲就是一例），
+    # 任何基于名字的猜测都不可靠。老实标「待归位」，让人一眼看见并搬走，
+    # 比塞错地方好——塞错了页面上看着正常，只是图讲的是另一回事。
+    fig_by_part = {}
+
+    chunks = []
+    orphan_figs = []
+    for i, pname in enumerate(parts):
+        qs = [(q, nm) for q, nm, sec in questions if sec == pname]
+        if qs:
+            body = []
+            for q, nm in qs:
+                qfigs = [f for f in figs if f['q'] == q]
+                body.append(question_card(q, nm, qfigs,
+                                          code_keys.get(q, []),
+                                          img_keys_by_q.get(q, []),
+                                          q in spec_ids,
+                                          pre.get(q)))
+            # 这个 PART 还分到了 PART 级的图？那说明它既有题又有理论段，
+            # 把理论图单独起一段放，别丢。
+            extra = fig_by_part.get(pname, [])
+            if extra:
+                body.append(generic_section(pname + ' · 图解', extra,
+                                            img_keys_by_sec.get(pname, [])))
+                fig_by_part.pop(pname, None)
+            # 「节级」板书图（如 知识纲要.png）在这个 PART 里也必须渲染。
+            # 以前只有 generic_section 才会画它，而这一支是「有题目」的分支——
+            # 于是那张图被静默丢掉：build 不报错（键还在 build.json 里），
+            # verify 报「板书图 5（typ 启用 6）」，人得回头找是哪一张（v14 修）。
+            if not extra and img_keys_by_sec.get(pname):
+                body.append(img_details(img_keys_by_sec[pname], None))
+            chunks.append(part_section(i + 1, pname, '\n'.join(body)))
+        else:
+            body = generic_section(pname,
+                                   fig_by_part.get(pname, []),
+                                   img_keys_by_sec.get(pname, []),
+                                   pre_secs.get(pname, ''))
+            # 副标题能推就推：generic 小节有 typ 正文时取它的第一句
+            chunks.append(part_section(i + 1, pname, body,
+                                       _first_sentence(pre_secs.get(pname, ''))))
+            # 取走就删：残留项会让 figure 渲染第二遍（见下面的兜底注释）
+            fig_by_part.pop(pname, None)
+
+    # 未匹配到题的 figure：单独一个 PART，带明显的 TODO。
+    # 别静默丢（build.py 会报漏图，但报错点在建的时候、不是写的时候），
+    # 也别塞进任意 PART（见上面的取舍说明）。
+    orphan_figs = [f for f in figs if not f['q']]
+    if orphan_figs:
+        chunks.append(part_section(len(parts) + 1, '图解（待归位）',
+                                   generic_section('图解', orphan_figs, [])))
+
+    # 没落到任何 PART 的 section 图，别静默丢——build.py 会报漏图。
+    # 注意键空间不同：info['images'] 的键是 'section:知识纲要'，
+    # 而 img_keys_by_sec 的键剥掉了 'section:' 前缀。直接拿后者去比前者，
+    # 每张 section 图都会被误判成孤儿（本讲实测：知识纲要的 4 张全报）。
+    #
+    # **判据改成「页面里到底有没有这个占位符」**，而不是「配置里有没有这个键」。
+    # 旧写法把 `section:*` 一律算作「已用」，于是「PART 有题目 → 节级图没渲染」
+    # 这种情况永远不报，图就静默丢了（v14 实测：知识纲要.png）。
+    all_img_keys = [k for keys in img_keys_by_q.values() for k in keys] + \
+                   [k for keys in img_keys_by_sec.values() for k in keys]
+    emitted = set(re.findall(r'<!--__(IMG_\d+)__-->', '\n'.join(chunks)))
+    orphan_imgs = [k for k in all_img_keys if k not in emitted]
+    if orphan_imgs:
+        # 有图没落到任何分段 → 显式放进「待归位」PART，别静默丢。
+        # build.py 会把它内联（所以漏图检查不会报），页面上的 TODO 提醒人搬走。
+        print('! %d 张板书图没落到任何 PART，已放进「图解（待归位）」：%s'
+              % (len(orphan_imgs), orphan_imgs))
+        chunks.append(part_section(len(parts) + 1, '图解（待归位）',
+                                   generic_section('图解', [], orphan_imgs)))
+
+    head = '''<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="content-status" content="substantive">
+<meta name="artifact-kind" content="doc">
+<title><!--__TITLE__--></title>
+<meta name="description" content="<!--__DESC__-->">
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<div class="page">
+
+<!--__SHELL__-->
+'''
+    # 页脚的教师 / 日期直接取 typ 的 `author:` / `date:`（v14：能推的不留 TODO）
+    def _typ_field(name):
+        m = re.search(r'%s:\s*"([^"]*)"' % name, read(typ_path))
+        return m.group(1).strip() if m else ''
+    _who = ' · '.join(x for x in (_typ_field('author'), _typ_field('date')) if x) \
+        or 'TODO 教师 · TODO 年月'
+
+    tail = '''
+<div class="foot">
+  <span>%s · %s · 课堂笔记</span>
+  <span>%s</span>
+</div>
+
+</div>
+
+<script>
+/*__JS__*/
+</script>
+</body>
+</html>
+''' % (info.get('course') or 'TODO 课程', info.get('title') or 'TODO 讲次', _who)
+
+    # 第一个 PART 与 head 合并成 template.html，其余各自成文件
+    files = {'template.html': head + chunks[0]}
+    for i, c in enumerate(chunks[1:], start=2):
+        files['part%d.html' % i] = c
+    files['part%d.html' % (len(chunks) + 1)] = tail
+    files['app.js'] = app_js or '/* 纪要里没有脚本：本讲无交互 Demo */\n'
+    files['lesson.css'] = lesson_css()
+    cfg = build_json(info, figs, questions, spec_ids, cfg_path, read(typ_path))
+    cfg['parts'] = ['template.html'] + ['part%d.html' % (i + 2)
+                                        for i in range(len(chunks))]
+
+    # ---- 落盘 ----
+    existing = [f for f in files if os.path.exists(os.path.join(bdir, f))]
+    if existing and not a.force:
+        sys.exit('这些文件已存在，不覆盖（确实要重建请加 --force）：\n  %s\n'
+                 '→ 想只补配置可以手工改 build.json。' % '\n  '.join(existing))
+    if a.dry_run:
+        print('会写：')
+        for f in sorted(files):
+            print('  %-20s %6d 字节' % (f, len(files[f])))
+        print('  %-20s %6d 字节' % ('build.json', len(json.dumps(cfg, ensure_ascii=False))))
+        print('  %-20s （从 assets 复制）' % '/'.join(COPY_CSS))
+        return 0
+
+    for f, s in files.items():
+        write(os.path.join(bdir, f), s)
+    write(os.path.join(bdir, 'build.json'),
+          json.dumps(cfg, ensure_ascii=False, indent=2) + '\n')
+    for c in COPY_CSS:
+        shutil.copy(os.path.join(ASSETS, c), os.path.join(bdir, c))
+
+    # ---- 报告 ----
+    n_todo = sum(len(re.findall(r'class="todo"', s)) for s in files.values())
+    print('生成 %d 个文件 → %s' % (len(files) + 1 + len(COPY_CSS), bdir))
+    print('  PART %d 个 ｜ 题卡 %d 张 ｜ 图件 %d 个 ｜ 板书图 %d 张 ｜ 代码 %d 段'
+          % (len(chunks), len(questions), len(figs),
+             sum(len(v) for v in img_keys_by_q.values()) +
+             sum(len(v) for v in img_keys_by_sec.values()),
+             sum(len(v) for v in code_keys.values())))
+    print('  TODO 共 %d 处（页面上是黄底，verify 会数）' % n_todo)
+    if a.prefill:
+        got = [q for q in pre if pre[q].get('body') or pre[q].get('purpose')]
+        chars = sum(len(re.sub(r'<[^>]+>', '', pre[q].get('purpose', '') +
+                               pre[q].get('body', ''))) for q in pre)
+        print('  预填 %d 张卡（题干/思路/易错摘自 typ，共约 %d 字，待核对）%s'
+              % (len(got), chars,
+                 '' if got else '—— typ 里没解析出「思路分析」，检查小节名'))
+    if app_note:
+        print('  ! %s' % app_note)
+    unmatched = [f['id'] for f in figs if not f['q']]
+    if unmatched:
+        print('  ! %d 个图没匹配到题目，已放进「图解（待归位）」PART：%s\n'
+              '    → 这本讲纪要按概念组织（不按题目），脚本猜不出来。'
+              '按内容把它们搬进对应题卡或「知识纲要」。' % (len(unmatched), unmatched))
+    print('\n下一步：')
+    print('  1. 跑 iterate.py --fast 确认骨架能构建（约 3 s）')
+    print('  2. 打开产物，按黄底 TODO 逐条写讲解')
+    print('  3. 每改一轮跑 iterate.py --fast；收尾跑 iterate.py 看联系图')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

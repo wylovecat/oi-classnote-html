@@ -1,0 +1,4 @@
+# 统一换行：仓库里存 LF，工作区按平台检出（Windows 上避免整文件 CRLF 抖动）
+* text=auto eol=lf
+*.png binary
+*.jpg binary

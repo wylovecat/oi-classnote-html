@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""浏览器层核对：几何判据优先，截图只作最后手段。
+
+为什么单独一个脚本：`verify.py` 只看静态 DOM，`pdf_audit.py` 只看打印结果，
+而**交互件的失效是静默的**——页面看起来完全正常，点上去没反应。这一类
+只有真浏览器里跑一遍才抓得住：
+
+  · `dispatchEvent` 绕过命中测试，测不出「JS 后加的 <text> 盖住 <circle>」
+  · 无头模式没 resize 时 `innerWidth = 0`，所有 `getBoundingClientRect()`
+    返回 0，会让人误判「图全挂了」
+
+五组判据：
+  1. 横向溢出：桌面 1280 与移动 390 各测一次
+  2. 板书图真的解码了（naturalWidth > 0）
+  3. SVG 文字不越出 svg 边界（用**屏幕坐标**，别用 getBBox + CTM）
+  4. 交互 Demo 真操作一遍，比对文案（这是本脚本存在的主要理由）
+  5. 没有元素「自己」撑破视口（滚动容器内部不算）
+  6. 图件里「有自己底色」的容器，字/底对比度够不够（v13 新增）
+
+用法：
+    python browser_check.py <url> [--html 算法七_10课堂笔记.html]
+
+    # 自己起服务也行（iterate.py 已经把「起/收服务」做掉了，这里只负责测）
+    python -m http.server 8765
+
+Demo 的行为断言要按**本讲**的语义写，脚本提供 --demo 钩子文件：
+    python browser_check.py <url> --demo .build/check/demos.py
+该文件里定义 `CHECKS = [("名字", callable(page) -> (ok, 说明)), ...]`。
+不传就只跑 1~3、5 四组几何判据，外加第 6 组对比度（不需要本讲语义）。
+"""
+import argparse
+import os
+import sys
+
+from playwright.sync_api import sync_playwright
+
+try:                                   # Windows 控制台默认 GBK：print("✓") 会把整条判据带崩
+    import _console; _console.utf8()    # noqa: E402 —— 见 _console.py 的说明
+except ImportError:                    # 单独拷走某个脚本时退化为无操作
+    pass
+
+FAILS = []
+WARNS = []
+
+
+# 对比度判据覆盖的容器：它们都有「自己的底色」，也是历史上真的出过
+# 「整段字读不出」的地方（pitfalls A7 变量自引用 / A13 桥接成环 / A14 同名不同义，
+# 三者都会让底色或字色退回初始值，一撞就是深底深字）。
+# 不去扫页面上每个元素：绝大多数文字继承父级底色，扫了全是噪声。
+CONTRAST_SELS = [
+    'figure.dv .fx', 'figure.dv .dcell', 'figure.dv .opt', 'figure.dv pre',
+    'figure.dv .dcard', 'figure.dv code', 'figure.dv .demomsg',
+    'figure.dv .demosum', '.formula',
+]
+
+
+def contrast_check(page):
+    """图件里「有自己底色」的容器，字与底的对比度够不够。
+
+    这一条补的是 `verify.py` 够不着的一层：静态判据查的是**成因**
+    （变量有没有定义、引用链成不成环），而**算出来的颜色**只有浏览器知道。
+    A7 / A13 / A14 三个坑的共同症状都是「某个变量失效 → 底色或字色退回初始值」，
+    所以这里直接查**结果**。
+
+    两档，理由和 `make_disabled_report` 一样——机器分不清「设计如此」和「坏了」：
+      < 2.0   判红：深底深字 / 浅底浅字，实测就是整段读不出来
+      2.0~3.0 只提醒：小号标签用浅灰是合理设计，人看一眼再定
+    WCAG AA 对大字号的要求是 3:1，所以 3.0 是提醒线的自然位置。
+    """
+    print('\n=== 图件对比度 ===')
+    low = page.evaluate("""(sels) => {
+      const parse = c => {
+        const m = c && c.match(/rgba?\\(([^)]+)\\)/);
+        if (!m) return null;
+        const p = m[1].split(',').map(Number);
+        return {r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1};
+      };
+      const lum = c => {
+        const f = v => { v /= 255;
+          return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+      };
+      const bgOf = el => {           // 自己没底色就往上找第一个不透明的祖先
+        for (let e = el; e; e = e.parentElement) {
+          const c = parse(getComputedStyle(e).backgroundColor);
+          if (c && c.a > 0.05) return c;
+        }
+        return {r: 255, g: 255, b: 255, a: 1};
+      };
+      const out = [];
+      document.querySelectorAll(sels).forEach(el => {
+        if (el.tagName === 'CODE' && el.closest('pre')) return;  // 交给 pre 那条
+        if (!el.textContent.trim()) return;
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) return;                 // 不可见
+        const fg = parse(getComputedStyle(el).color);
+        if (!fg) return;
+        const bg = bgOf(el), L1 = lum(fg), L2 = lum(bg);
+        const cr = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
+        if (cr < 3) out.push([el.tagName.toLowerCase() + '.' +
+                              (el.className || ''), Math.round(cr * 100) / 100]);
+      });
+      return out;
+    }""", CONTRAST_SELS)
+    hard = [x for x in low if x[1] < 2]
+    soft = [x for x in low if x[1] >= 2]
+    check(not hard, '字/底对比度 ≥ 2（深底深字会整段读不出）', str(hard[:4]))
+    note(None if soft else True, '字/底对比度 ≥ 3（小标签浅灰可接受）',
+         str(soft[:4]) if soft else '')
+
+
+def check(cond, msg, detail=''):
+    print('  %-44s %s %s' % (msg, '✓' if cond else '✗', detail))
+    if not cond:
+        FAILS.append(msg)
+
+
+def note(cond, msg, detail=''):
+    """只提醒，不判红。用于「机器判断不了该不该这样」的场合。
+
+    典型：Demo 有控件初始就是 disabled。可能合理（撤销栈空），
+    也可能把教学点藏起来了（本讲栈 Demo 的空栈 POP）。
+    用 `!` 而不是 `✓`，这样扫输出时不会被当成「已通过」漏掉。
+    """
+    if cond is None:
+        print('  %-44s ! %s' % (msg, detail))
+        WARNS.append(msg)
+        return
+    check(cond, msg, detail)
+
+
+def geometry(page, label):
+    print('\n=== %s ===' % label)
+    ov = page.evaluate('document.documentElement.scrollWidth - innerWidth')
+    check(ov <= 1, '横向溢出 ≤ 1', 'got %s' % ov)
+
+    imgs = page.evaluate('''[...document.querySelectorAll('img.board-img')]
+        .map(i => [i.naturalWidth, i.naturalHeight])''')
+    if imgs:
+        check(all(w > 0 and h > 0 for w, h in imgs),
+              '板书图全部解码（naturalWidth > 0）', str(imgs))
+
+    bad = page.evaluate('''() => {
+      const out = [];
+      document.querySelectorAll('figure.dv svg').forEach((svg, k) => {
+        const sr = svg.getBoundingClientRect();
+        if (!sr.width) return;
+        [...svg.querySelectorAll('text')].forEach(t => {
+          const r = t.getBoundingClientRect();
+          if (!r.width) return;
+          if (r.left < sr.left - .5 || r.right > sr.right + .5)
+            out.push([k, t.textContent.trim().slice(0, 16)]);
+        });
+      });
+      return out;
+    }''')
+    check(not bad, 'SVG 文字不越出图框', str(bad[:5]))
+
+    wide = page.evaluate('''() => {
+      const scrollable = e => {
+        for (let p = e.parentElement; p; p = p.parentElement) {
+          const ox = getComputedStyle(p).overflowX;
+          if (ox === 'auto' || ox === 'scroll') return true;
+        }
+        return false;
+      };
+      return [...document.querySelectorAll('.page *')]
+        .filter(e => !scrollable(e))
+        .filter(e => e.getBoundingClientRect().right > innerWidth + 1)
+        .slice(0, 6)
+        .map(e => (e.className && e.className.baseVal !== undefined
+                   ? e.className.baseVal : e.className) || e.tagName);
+    }''')
+    check(not wide, '无元素撑破视口（滚动容器内不计）', str(wide))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('url')
+    ap.add_argument('--demo', default=None,
+                    help='定义本讲 Demo 行为断言的 .py（含 CHECKS 列表）')
+    ap.add_argument('--shot', default=None,
+                    help='顺手把桌面版全页截到这个路径（.png）。'
+                         'screen_preview.py --from-shot 可以直接吃它，省掉第二次启动 chromium')
+    a = ap.parse_args()
+
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page(viewport={'width': 1280, 'height': 900})
+
+        # JS 运行时错误必须单独收：脚本一旦抛异常，**后面所有 Demo 都死了**，
+        # 但页面看起来完全正常（HTML 在、样式在，只是点不动）。
+        # 必须挂在 goto **之前**才能抓到加载期的错。
+        # 本讲实测：把 POP 改回纪要原版后 if 判断没错，但 `$id('stk-pop')`
+        # 若取不到就会抛 TypeError，这条判据能直接指出是哪一行。
+        js_errors = []
+        pg.on('pageerror', lambda e: js_errors.append(str(e)))
+        pg.on('console', lambda m: js_errors.append('console: %s' % m.text)
+              if m.type == 'error' else None)
+
+        pg.goto(a.url, wait_until='load')
+        # 别用固定 sleep 等「图解码 / 字体就位」：`load` 之后真正的条件就是
+        # 这两件事完成。实测固定 400 ms 里 80% 是白等，而慢机器上 400 ms 又不够
+        # （v12：改成等真实条件，判据更稳、还快 ~0.3 s）。
+        pg.evaluate("""() => Promise.all([
+            document.fonts.ready,
+            ...[...document.images].map(i => i.decode().catch(() => {}))])""")
+
+        print('=== 0) JS 运行时 ===')
+        check(not js_errors, '无 JS 错误',
+              '' if not js_errors else js_errors[:2])
+
+        geometry(pg, '桌面 1280')
+        # 对比度只测一次：它由配色决定，与视口宽度无关（深/浅主题各是一套
+        # :root，这里测的是浏览器当前选中的那套）。
+        contrast_check(pg)
+
+        # 顺手截一张全页图：屏幕联系图本来要**再启动一次 chromium**才拿得到，
+        # 而那一次要 1.3 s 启动 + 0.3 s 装载 + 0.3 s 等图片解码。
+        # 这里页面已经加载好、图片已经解码，截一张只要 ~0.6 s。
+        # 截图放在 Demo 之前：Demo 会往页面里写输出、还会 reload，
+        # 截到「被点过」的页面就不好当版面检查的底图了。
+        if a.shot:
+            d = os.path.dirname(os.path.abspath(a.shot))
+            if d:
+                os.makedirs(d, exist_ok=True)
+            pg.evaluate("""() => Promise.all(
+                [...document.images].map(i => i.decode().catch(() => {})))""")
+            pg.screenshot(path=a.shot, full_page=True)
+            print('  （顺带全页截图 → %s）' % a.shot)
+
+        if a.demo:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location('demos', a.demo)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            print('\n=== 交互 Demo ===')
+            for name, fn in mod.CHECKS:
+                try:
+                    ok, detail = fn(pg)
+                except Exception as ex:          # noqa: BLE001 —— 断言失败就当红
+                    ok, detail = False, '%s: %s' % (type(ex).__name__, ex)
+                # ok is None → 只提醒（见 note 的说明）
+                note(ok, name, str(detail)[:70])
+
+        # 移动端要重设 viewport 再测：390px 下表格常比视口宽 20px
+        pg.set_viewport_size({'width': 390, 'height': 844})
+        # 等两帧：viewport 改变后的重排/重绘完成即可，不需要固定 300 ms
+        pg.evaluate('() => new Promise(r => requestAnimationFrame('
+                    '() => requestAnimationFrame(r)))')
+        geometry(pg, '移动 390')
+
+        b.close()
+
+    print('\n' + '=' * 50)
+    for w in WARNS:
+        print('! %s' % w)
+    if FAILS:
+        print('未通过 %d 项：%s' % (len(FAILS), FAILS))
+        sys.exit(1)
+    print('浏览器层全部通过 ✓'
+          + ('（%d 项待人工判断）' % len(WARNS) if WARNS else ''))
+
+
+if __name__ == '__main__':
+    main()

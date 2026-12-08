@@ -1,0 +1,216 @@
+/* ===== figure.css —— 图件层（v3 新增）=====
+   用途：承接从录音纪要抠出来的 figure（SVG 图解 + 深色操作台 Demo）。
+   用法：放在 base.css / extra.css 之后、print.css 之前。
+
+   两个要点：
+   1. 纪要用的是 --surface / --muted / --surface-2 这套变量名，成品用
+      --panel / --ink-soft。在 figure.dv 上做别名，别改图、也别动 :root
+      （动 :root 会顺手改掉正文里的同名变量）。
+   2. 深色 .console 里的颜色是写死的（纸上要能看清），print.css 里会把
+      它们翻成白底；交互控件（.cbtn/.clog）打印时隐藏，读数保留。
+*/
+
+/* ===== 图件层：从录音纪要继承的图解 / 演示组件 =====
+   变量别名：纪要用的是 surface / muted 这套名字，这里映射到 base.css 的调色板。
+   颜色值一律走变量，深浅色与打印（print.css 覆盖 :root）都能自动跟随。 */
+
+figure.dv{
+  /* `--surface` / `--surface-2` 刻意**不在这里桥接**：它们在 base.css 里
+     本来就是同名同义（#fff / #edf6f1），而 base.css 还有一条别名
+     `--panel2:var(--surface)`。桥成 `--surface:var(--panel2)` 就成环
+     （--surface → --panel2 → --surface），两个变量在 computed-value 阶段
+     双双变成 invalid：图件里所有 `background:var(--surface)` 全部透明。
+     症状极温和（页面结构完整、`verify` 的「无自引用」也不响），
+     算法六第 11 讲实测靠肉眼才发现云朵搭配图的白底标签条没底。
+     `verify.py` 现在有「变量引用链不成环」判据兜住它。 */
+  --muted:var(--ink-soft);--green:#15803D;--red:#C0341D;--amber-bg:var(--amber-soft);
+}
+
+/* ---------- 公式块 ---------- */
+.fx{font-family:var(--mono);background:var(--surface-2);border:1px solid var(--line);border-radius:6px;
+  padding:10px 14px;font-size:13px;line-height:2;margin:12px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.fx .w{color:var(--muted);font-family:var(--sans);font-size:12.5px}
+
+/* ---------- 并列对照卡 ---------- */
+.duo{display:grid;gap:12px;margin:0}
+.dcard{border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:var(--surface-2)}
+.dcard .dt{font-family:var(--mono);font-size:12.5px;font-weight:700;color:var(--accent);letter-spacing:.08em;margin-bottom:4px}
+.dcard .dm{font-family:var(--mono);font-size:13.5px;margin:6px 0;overflow-wrap:anywhere}
+.dcard .dd{font-size:12.5px;color:var(--muted);line-height:1.65}
+@media (min-width:600px){.duo{grid-template-columns:1fr 1fr}}
+
+/* ---------- 深色代码卡（纪要自带，按语法着色） ---------- */
+.codebox{background:#0b1728;border:1px solid #274a6d;border-radius:8px;padding:12px 14px;overflow-x:auto;margin:0}
+.codebox pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.62;color:#c9dcf0;white-space:pre}
+.tk-c{color:#6e8bab;font-style:italic}
+.tk-k{color:#5ec2ee}
+.tk-n{color:#f0b45c}
+
+/* ---------- 纪要 SVG 的通用类（v5 新增） ----------
+   这 20 个类名来自**纪要生成器**，不是某一讲专有：树节点、连线、
+   强调色文字、公式条。算法六第 12 讲实测，本讲 figure.css 用了 38 个类，
+   其中 33 个是这类通用件——以前每讲都要重抄一遍，纯属浪费，
+   而且抄漏一个类（比如 svg .nd text 的 pointer-events）就会静默丢交互。
+
+   有了这一段，新一讲的 figure.css 通常只剩「变量别名桥接」+「本讲特有色块」。 */
+figure.dv svg text{font-family:var(--sans)}
+.svg-mono,figure.dv svg .tm{font-family:var(--mono)}
+
+/* 节点与边（交互 Demo 用） */
+svg .nd{cursor:pointer}
+svg .nd circle{fill:var(--surface,var(--panel2));stroke:var(--accent);stroke-width:2;transition:fill .15s,stroke .15s}
+svg .nd text{fill:var(--ink);font-family:var(--mono);font-size:14px;font-weight:700;
+  text-anchor:middle;dominant-baseline:central;pointer-events:none}  /* 数字不挡住圆圈的点击 */
+svg .nd.on circle{fill:var(--amber-fill,var(--amber-strong));stroke:var(--amber-ink,var(--amber))}
+svg .nd.on text{fill:#3f2a00}
+svg .nd.cur circle{stroke-width:4}
+svg .edge{stroke:var(--line);stroke-width:2;transition:stroke .15s}
+svg .edge.ok{stroke:var(--teal,var(--accent));stroke-width:3.5}
+svg .edge.bad{stroke:var(--red,#C0341D);stroke-width:2;stroke-dasharray:6 5}
+
+/* 静态图解用的一组——全都带 base.css 的兜底值，新一讲即使不桥接也能显示 */
+svg .s-node{fill:var(--surface,var(--panel2));stroke:var(--accent);stroke-width:2}
+svg .s-solid{fill:var(--accent);stroke:var(--accent)}
+svg .s-amber{fill:var(--amber-fill,var(--amber-strong));stroke:var(--amber-ink,var(--amber))}
+svg .s-ghost{fill:none;stroke:var(--ink-soft);stroke-width:2;stroke-dasharray:4 4}
+svg .s-teal{fill:var(--teal,var(--accent));stroke:var(--teal,var(--accent))}
+svg .t-ink{fill:var(--ink)}
+svg .t-dim{fill:var(--ink-soft)}
+svg .t-onacc{fill:var(--on-accent,#fff)}
+svg .t-amber{fill:var(--amber-ink,var(--amber))}
+svg .t-teal{fill:var(--teal,var(--accent))}
+svg .t-red{fill:var(--red,#C0341D)}
+svg .band{fill:var(--band,var(--panel))}
+svg .labbox{fill:var(--accent)}
+svg .labtxt{fill:var(--on-accent,#fff);font-weight:700}
+svg .wire{stroke:var(--line);stroke-width:2}
+svg .wire-a{stroke:var(--amber-fill,var(--amber-strong));stroke-width:3}
+svg .wire-t{stroke:var(--teal,var(--accent));stroke-width:3}
+svg .wire-r{stroke:var(--red,#C0341D);stroke-width:2;stroke-dasharray:6 5}
+
+/* 图内代码条（纪要的 code 卡）——打印也要能看清，所以走浅底 */
+figure.dv .codehead{font-family:var(--mono);font-size:11.6px;font-weight:700;letter-spacing:.06em;
+  color:var(--accent-deep);background:var(--accent-soft);border:1px solid var(--line);
+  border-bottom:0;border-radius:6px 6px 0 0;padding:5px 12px}
+
+/* ---------- base.css 的 `code` chip 会漏进图件的深色代码块（v8 实测）----------
+   base.css 里 `code{background:var(--accent-soft);padding:1px 5px;border-radius:5px}`，
+   那是给正文行内代码用的「浅底小胶囊」。但 `<code>` 是 **inline** 元素，
+   落进图件的深色 `<pre>` 之后，它的浅底会**按行盒一段一段铺开** ——
+   视觉上就是深底上叠了一排浅色横条，而字色又是浅色（--code-ink），
+   于是「浅条 + 浅字」几乎读不出来。
+
+   这一条不是纪要 CSS 的问题，是**成品两套样式互相污染**：`base.css` 管正文、
+   纪要 CSS 管图件，中间没人负责把 `code` 还原成纯文本。
+   算法五第 11 讲实测：`.tag-update-rules` 里那段 maketag 代码整块读不出内容，
+   而 verify 全绿、PDF 也不报错 —— 属于只能靠肉眼看图发现的那一类。
+
+   修法：在 figure 的 pre 里把 `code` 还原成纯文本（去掉底、内边距、圆角），
+   并让裸 `pre` 也继承深色代码块的浅色字（否则 pre 里没包 code 的文字仍是深色）。 */
+figure.dv pre code{background:none;padding:0;border:0;border-radius:0;
+  font-size:inherit;color:inherit}
+figure.dv pre{color:var(--code-ink)}
+/* `pre.code` 是浅底那条，字色必须回到深色，别被上面那句带跑 */
+figure.dv pre.code{color:#1f2327}
+
+figure.dv pre.code{margin:0;padding:10px 12px;background:#f5f5f5;color:#1f2327;
+  border:1px solid #E2E6E9;border-radius:0 0 6px 6px;
+  font-family:var(--mono);font-size:12.3px;line-height:1.72;white-space:pre-wrap;overflow-x:auto}
+figure.dv pre.code .cm{color:#74747C;font-style:italic}
+figure.dv pre.code .hl{color:var(--accent-deep);background:var(--accent-soft);
+  border-radius:3px;padding:0 2px;font-weight:700}
+
+/* Demo 外壳（纪要的 demo / demo-bar / demo-foot） */
+figure.dv .demo{background:var(--demo-bg,var(--panel));border:1px solid var(--line);
+  border-radius:10px;padding:12px}
+figure.dv .demo-bar{font-family:var(--mono);font-size:12.8px;color:var(--ink);
+  margin-bottom:8px;min-height:21px;line-height:1.65}
+figure.dv .demo-bar .ok{color:var(--teal,var(--accent));font-weight:700}
+figure.dv .demo-bar .bad{color:var(--red,#C0341D);font-weight:700}
+figure.dv .demo-foot{display:flex;justify-content:flex-end;margin-top:6px}
+figure.dv .dv-btn{font-family:var(--sans);font-size:12.4px;font-weight:700;color:var(--ink-soft);
+  background:var(--panel2);border:1px solid var(--line);border-radius:6px;
+  padding:3px 12px;cursor:pointer;transition:.16s}
+figure.dv .dv-btn:hover{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+
+/* ---------- 深色操作台 Demo ---------- */
+.console{--ink:#d9e8f7;--muted:#7d9cbd;--line:#2a4d72;--line-strong:#3a628c;--accent:#54c1f0;--accent-soft:#14304b;--surface-2:#0f2133;
+  background:#0b1728;color:var(--ink);border:1px solid #274a6d;border-radius:8px;padding:16px 14px;margin:0}
+.ctitle{font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;color:var(--accent);margin-bottom:10px}
+.crow{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.cbtn{font-family:var(--mono);font-size:12.5px;background:#10233a;color:#bfe0f7;border:1px solid #3a628c;border-radius:6px;padding:6px 11px;cursor:pointer;transition:.15s}
+.cbtn:hover{border-color:#54c1f0;color:#fff}
+.cbtn:active{transform:translateY(1px)}
+.clog{font-family:var(--mono);font-size:12px;color:var(--muted);min-height:20px;overflow-wrap:anywhere;line-height:1.6}
+.bits{display:flex;gap:3px;justify-content:center;flex-wrap:nowrap;margin:10px 0}
+.bit{width:28px;height:36px;font-family:var(--mono);font-size:14px;display:grid;place-items:center;
+  border:1px solid #2a4d72;border-radius:5px;background:#10233a;cursor:pointer;user-select:none}
+.bit.on{background:#14304b;border-color:#54c1f0;color:#fff}
+.bit.sel{outline:2px solid #f0b45c;outline-offset:2px}
+.bit.hit{animation:flashbit .5s}
+@keyframes flashbit{0%{background:#f0b45c;color:#0b1728}100%{}}
+.cread{font-family:var(--mono);font-size:13px;text-align:center;overflow-wrap:anywhere;line-height:1.8}
+.cread b{color:#fff}
+.diffchip{font-family:var(--mono);font-size:12px;border-radius:5px;padding:2px 8px;border:1px solid #3a628c}
+.diffchip.good{color:#7ee2a0;border-color:#2c6e46}
+.diffchip.bad{color:#ff9d86;border-color:#8a3a28}
+.cowbtn{font-family:var(--mono);font-size:15px;font-weight:700;width:52px;height:52px;border-radius:8px;
+  background:#10233a;border:1px solid #3a628c;color:#bfe0f7;cursor:pointer;transition:.15s}
+.cowbtn:hover{border-color:#54c1f0}
+.cowbtn.used{opacity:.35;cursor:default}
+.queue{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-height:52px;margin:8px 0}
+.qcow{font-family:var(--mono);font-size:15px;font-weight:700;width:44px;height:44px;border-radius:8px;
+  display:grid;place-items:center;background:#14304b;border:1px solid #54c1f0;color:#fff}
+.qcow.bad{border-color:#e06a4d;background:#3a1c14}
+.solrow{font-family:var(--mono);font-size:13px;border-top:1px dashed #2a4d72;padding:6px 2px;display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.cstatus{font-size:12.5px;margin-top:6px}
+.cstatus.good{color:#7ee2a0}
+.cstatus.bad{color:#ff9d86}
+
+/* ---------- 打印：交互件退场，图留 ---------- */
+@media print{
+  figure.dv{background:#fff !important;border:1px solid var(--line) !important;padding:5pt 6pt !important}
+  figure.dv .demo{padding:6pt !important;background:#fff !important}
+  figure.dv .demo-bar{font-size:8pt !important;margin-bottom:3pt !important;min-height:0 !important}
+  figure.dv .demo-foot,figure.dv .dv-btn{display:none !important}
+  figure.dv .codehead{font-size:7.6pt !important;padding:3pt 7pt !important}
+  figure.dv pre.code{font-size:7.6pt !important;line-height:1.55 !important;padding:5pt 7pt !important}
+  .console{background:#fff !important;border:1px solid var(--line) !important;color:var(--ink) !important;padding:6pt !important}
+  .ctitle{color:var(--accent) !important;font-size:7.4pt !important;margin-bottom:4pt !important}
+  .cbtn,.clog,.cowbtn,.queue{display:none !important}
+  .cread,.cstatus{color:var(--ink) !important;font-size:8.4pt !important;text-align:left !important;line-height:1.6 !important}
+  .cread b{color:var(--ink) !important}
+  .bits{gap:2pt !important;margin:3pt 0 !important;justify-content:flex-start !important}
+  .bit{width:15pt !important;height:19pt !important;font-size:8pt !important;border-color:var(--line-strong) !important;
+       background:#fff !important;color:var(--ink) !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .bit.on{background:var(--accent-soft) !important;border-color:var(--accent) !important}
+  .bit.sel{outline:1.5pt solid var(--amber-strong) !important;outline-offset:1pt !important}
+  .fx{font-size:8.2pt !important;line-height:1.7 !important;padding:5pt 8pt !important;margin:5pt 0 !important}
+  .fx .w{font-size:7.8pt !important}
+  .duo{gap:5pt !important}
+  .dcard{padding:5pt 8pt !important}
+  .dcard .dt{font-size:7.6pt !important}
+  .dcard .dm{font-size:8.2pt !important}
+  .dcard .dd{font-size:7.8pt !important}
+  .codebox{padding:5pt 7pt !important}
+  .codebox pre{font-size:7.2pt !important;line-height:1.5 !important;white-space:pre-wrap !important}
+
+  /* 对照表：长文本列必须给够宽度，否则被压成一字一行、行高翻三倍、整表跨页。
+     算法六第 12 讲实测：不给宽度 16 页（末列一字一行），
+     给全部列写死百分比 20 页（更糟），只给末列 min-width 才是 14 页。
+     所以这里只放宽最后一列，其余交给自动布局。 */
+  .cx-table{font-size:8.2pt !important}
+  .cx-table th,.cx-table td{padding:3.5pt 5pt !important}
+  .cx-table th:nth-child(5),.cx-table td:nth-child(5){min-width:120pt}
+
+  /* figure 内部的网格必须整体不可拆。
+     图件整体是 `figure.dv{break-inside:avoid}`，但那只管最外层——
+     内部的 9 格矩阵、五模型卡这些用自己的 grid，仍可能被页边界切开，
+     出现「表头留在上一页、格子从下一页开始」的断裂。
+     算法七第 10 讲实测：第 1 页只有 9 格矩阵的表头一行，格子全在第 2 页。 */
+  figure.dv .grid9,
+  figure.dv .model-row,
+  figure.dv .form-row,
+  figure.dv .vs,
+  figure.dv .demo{break-inside:avoid !important}
+}

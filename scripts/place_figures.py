@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""把「图解（待归位）」里的图**按一张映射表**搬进题卡（v14）。
+
+## 为什么
+
+`scaffold.py` 不敢猜图的归属（猜错比不猜更糟），所以把没匹配上的图统一放进
+「图解（待归位）」PART。这一讲 11 个图里有 10 个落在那里——因为**纪要按概念
+组织、typ 按题名组织**，名字比对天然失败。
+
+以前这 10 个图是手工搬的：在 4 个 part 文件里剪切、粘贴、找插入点，再删掉
+那个 PART 和 build.json 里对应的项。**这是「完善笔记」里最费手的一段**，
+但它其实只是「按表搬运」——正是脚本该干的活。
+
+## 怎么用
+
+`gen_brief.py` 的「所在小节」已经有上下文了，人只需要写一张映射表：
+
+```bash
+python scripts/place_figures.py --root . \
+    --map "glove-count-structure=a1820,complexity-compare=a1820,count-calculator=a1820" \
+    --map "cloud-flow=a1760,cloud-pairing=a1760,dp-transition=a1761" \
+    --map "domino-dp-transition=a0949,domino-example=a0949,drinks-atleast-dp=a1528" \
+    --knowledge "knapsack-compare,knapsack-order-demo"
+```
+
+- `--map "图id=题号"`：搬进那道题的卡（插在「易错点」之前，即 思路 → 图解 → 易错）；
+- `--knowledge "图id,…"`：搬进 `知识纲要` 那个 PART（插在板书之前）；
+- 全部搬完且「待归位」PART 空了 → 自动删掉该分段文件与 `build.json` 里的那一项。
+
+`--dry-run` 先看会搬哪些、插到哪。搬完照样跑 `iterate.py --fast` 确认。
+"""
+import argparse
+import json
+import os
+import re
+import sys
+
+try:
+    import _console; _console.utf8()      # noqa: E402
+except ImportError:
+    pass
+
+
+def read(p):
+    with open(p, encoding='utf-8') as f:
+        return f.read()
+
+
+def block_pattern(key):
+    """一张图在分段里的完整块：注释行 + 占位符 + 可选的图注。"""
+    return re.compile(
+        r'[ \t]*<!-- (?:图解|交互)：[^\n]*-->\n'
+        r'[ \t]*<!--__%s__-->\n'
+        r'(?:[ \t]*<p class="fig-note">.*?</p>\n)?' % re.escape(key), re.S)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--root', default='.')
+    ap.add_argument('--build-dir', default='.build')
+    ap.add_argument('--map', action='append', default=[],
+                    help='"图id=题号,图id=题号"（可重复）')
+    ap.add_argument('--knowledge', default='', help='搬进「知识纲要」的图 id，逗号分隔')
+    ap.add_argument('--dry-run', action='store_true')
+    a = ap.parse_args()
+
+    root = os.path.abspath(a.root)
+    bdir = os.path.join(root, a.build_dir)
+    cfg = json.loads(read(os.path.join(bdir, 'build.json')))
+    svg_map = cfg.get('svg', {})                       # 'SVG_X' -> figure id
+    parts = cfg.get('parts', [])
+
+    to_q, to_kg = {}, []
+    for spec in a.map:
+        for pair in spec.split(','):
+            if '=' not in pair:
+                continue
+            fid, qid = pair.split('=', 1)
+            to_q[fid.strip()] = qid.strip().lower()
+    to_kg = [x.strip() for x in a.knowledge.split(',') if x.strip()]
+
+    # 1) 收集所有分段里的图块，按 figure id 建索引
+    texts = {p: read(os.path.join(bdir, p)) for p in parts if
+             os.path.exists(os.path.join(bdir, p))}
+    found = {}                                          # fid -> (part, block, key)
+    for p, s in texts.items():
+        for key, fid in svg_map.items():
+            m = block_pattern(key).search(s)
+            if m:
+                found[fid] = (p, m.group(0), key)
+
+    want = set(to_q) | set(to_kg)
+    unknown = want - set(found)
+    if unknown:
+        print('! 这些图在分段里找不到（id 拼错？已搬过？）：%s' % sorted(unknown))
+
+    moved, skipped = [], []
+    for fid, (src_part, block, key) in sorted(found.items()):
+        if fid not in want:
+            skipped.append(fid)
+            continue
+        # 2) 从源分段里摘掉
+        texts[src_part] = texts[src_part].replace(block, '', 1)
+        # 3) 找目标位置插入
+        target_q = to_q.get(fid)
+        if target_q:
+            tgt = None
+            for p, s in texts.items():
+                if 'id="%s"' % target_q in s:
+                    tgt = p
+                    break
+            if tgt is None:
+                print('! %s 的目标题卡 %s 不存在，跳过' % (fid, target_q))
+                continue
+            s = texts[tgt]
+            start = s.find('id="%s"' % target_q)
+            end = s.find('</section>', start)
+            anchor = s.find('\n    <div class="callout warn">', start, end)
+            if anchor < 0:
+                anchor = s.find('\n    <h4 class="sub">代码实现</h4>', start, end)
+            if anchor < 0:
+                anchor = end
+            texts[tgt] = s[:anchor] + '\n' + block.rstrip('\n') + '\n' + s[anchor:]
+            moved.append('%s → %s' % (fid, target_q))
+        else:
+            tgt = None
+            for p, s in texts.items():
+                if re.search(r'<h2>\s*知识纲要\s*</h2>', s):
+                    tgt = p
+                    break
+            if tgt is None:
+                print('! 找不到「知识纲要」PART，%s 没搬' % fid)
+                continue
+            s = texts[tgt]
+            anchor = s.find('    <details class="board">')
+            if anchor < 0:
+                anchor = s.rfind('  </section>')
+            texts[tgt] = s[:anchor] + block.rstrip('\n') + '\n\n' + s[anchor:]
+            moved.append('%s → 知识纲要' % fid)
+
+    if a.dry_run:
+        print('会搬 %d 张：' % len(moved))
+        for x in moved:
+            print('  ' + x)
+        print('留在原处 %d 张：%s' % (len(skipped), skipped))
+        return 0
+
+    for p, s in texts.items():
+        with open(os.path.join(bdir, p), 'w', encoding='utf-8') as f:
+            f.write(s)
+
+    # 4) 「待归位」PART 空了就删掉（文件 + build.json 里的项）
+    dropped = []
+    for p in list(texts):
+        if '图解（待归位）' not in texts[p]:
+            continue
+        if re.search(r'<!--__SVG_[A-Z0-9_]+__-->', texts[p]):
+            continue
+        os.remove(os.path.join(bdir, p))
+        texts.pop(p)
+        dropped.append(p)
+        cfg['parts'] = [x for x in cfg['parts'] if x != p]
+    if dropped:
+        with open(os.path.join(bdir, 'build.json'), 'w', encoding='utf-8') as f:
+            f.write(json.dumps(cfg, ensure_ascii=False, indent=2) + '\n')
+
+    print('搬了 %d 张：' % len(moved))
+    for x in moved:
+        print('  ' + x)
+    if skipped:
+        print('没指定去向、留在原处：%s' % skipped)
+    if dropped:
+        print('删掉空的「图解（待归位）」分段：%s（build.json 已同步）' % dropped)
+    print('\n下一步：iterate.py --fast（约 1s）确认构建与归属')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

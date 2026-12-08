@@ -1,0 +1,205 @@
+/* ===== 合并版扩展：目录 / 代码块 / 折叠板书 / 调用块 / 打印 ===== */
+
+#progress{position:fixed;top:0;left:0;height:3px;width:0;background:linear-gradient(90deg,var(--accent),var(--amber-strong));z-index:99;transition:width .1s linear}
+
+.meta-bar{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:16px;padding:10px 15px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;font-size:12.8px;color:var(--ink-soft)}
+.meta-bar b{color:var(--ink);font-weight:700}
+.meta-bar .dot{color:var(--line)}
+
+.toc{position:sticky;top:0;z-index:50;margin-top:16px;padding:9px 0;background:color-mix(in srgb,var(--page-bg) 93%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.toc-in{display:flex;flex-wrap:wrap;gap:7px;padding-inline:2px}
+.toc-in::-webkit-scrollbar{display:none}
+.toc a{flex:0 0 auto;font-size:12.4px;font-weight:700;color:var(--ink-soft);text-decoration:none;padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--panel2);transition:.16s}
+.toc a:hover{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+.toc a.active{color:#fff;background:var(--accent);border-color:var(--accent)}
+@media (prefers-color-scheme:dark){.toc a.active{color:#08202B}}
+
+section.part,section.mod,.qhead{scroll-margin-top:104px}
+@media (max-width:900px){
+  section.part,section.mod,.qhead{scroll-margin-top:62px}
+  .toc-in{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .toc-in::-webkit-scrollbar{display:none}
+  .toc a{white-space:nowrap}
+}
+
+/* 题头 */
+.qhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.qid{font-family:var(--mono);font-size:12.5px;font-weight:700;color:#fff;background:var(--accent);border-radius:6px;padding:3px 9px;letter-spacing:.02em}
+@media (prefers-color-scheme:dark){.qid{color:#08202B}}
+.qtag{font-size:11.5px;font-weight:700;color:var(--amber);background:var(--amber-soft);border:1px solid var(--amber-strong);border-radius:5px;padding:1px 7px}
+.qtag.solid{color:var(--accent);background:var(--accent-soft);border-color:var(--accent)}
+.qtitle{font-size:19px;font-weight:800;margin:0}
+
+/* 小节标题 */
+.mod h4.sub{margin:20px 0 6px;font-size:15px;padding-left:9px;border-left:3px solid var(--accent);line-height:1.5}
+
+/* 题面卡 */
+.spec{margin:12px 0 4px;border:1px dashed var(--line);border-radius:8px;overflow:hidden;background:var(--panel2)}
+.spec-row{display:flex;gap:12px;padding:8px 13px;font-size:13.5px}
+.spec-row+.spec-row{border-top:1px dashed var(--line)}
+.spec-k{flex:0 0 44px;font-family:var(--mono);font-size:11.5px;font-weight:700;color:var(--accent);padding-top:3px;letter-spacing:.06em}
+.spec-v{min-width:0;overflow-wrap:anywhere;color:var(--ink)}
+.spec-v code{font-size:12.5px}
+
+/* 学习目标 */
+.goals{display:grid;gap:9px;margin-top:10px}
+.goal{display:flex;gap:12px;align-items:flex-start;background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;padding:11px 14px}
+.goal .num{flex:0 0 auto;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-family:var(--mono);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:2px}
+@media (prefers-color-scheme:dark){.goal .num{color:#08202B}}
+.goal .txt{font-size:14px;min-width:0}
+.goal .txt b{color:var(--accent)}
+
+/* 三代算法谱系 */
+.cx-table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13.2px;background:var(--panel2)}
+.cx-table th,.cx-table td{border:1px solid var(--line);padding:8px 11px;text-align:left;vertical-align:top}
+.cx-table th{background:var(--accent-soft);font-family:var(--mono);font-size:11.5px;font-weight:700;color:var(--accent-deep);white-space:nowrap;letter-spacing:.04em}
+.cx-table td.mono{font-family:var(--mono);font-size:12.4px;white-space:nowrap}
+.cx-table tr.hi td{background:var(--amber-soft)}
+
+/* 代码块：浅底 + typst 配色（语法色由 cpp_highlight.py 写行内 style） */
+.code-wrap{margin:10px 0 12px;border-radius:6px;overflow:hidden;background:#f5f5f5;border:1px solid #e2e6e9}
+.code-bar{display:flex;align-items:center;justify-content:space-between;padding:5px 12px;background:#eceff1;border-bottom:1px solid #dde1e4}
+.code-lang{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.1em;color:#7b838a;text-transform:uppercase}
+.copy-btn{font-family:var(--sans);font-size:11.5px;font-weight:700;color:#5d6266;background:#fafafa;border:1px solid #d3d8dc;border-radius:5px;padding:2px 9px;cursor:pointer;transition:.16s}
+.copy-btn:hover{background:#fff;border-color:#b0b7bd;color:#2b3033}
+.copy-btn.done{color:#0a7a52;border-color:#0a7a52;background:#f0fbf5}
+pre.code{margin:0;background:transparent;padding:10px 0;font-family:var(--mono);font-size:12.5px;line-height:1.72;overflow-x:auto;color:#1f2327}
+pre.code .cl{display:block;padding-right:14px;white-space:pre}
+pre.code .cl:hover{background:rgba(0,0,0,.035)}
+pre.code .ln{display:inline-block;width:34px;padding-right:12px;text-align:right;color:#aaaaaa;-webkit-user-select:none;user-select:none}
+pre.code .ct{color:#1f2327}
+pre.code .cm{color:#74747c;font-style:italic}
+pre.code .str{color:#198810}
+pre.code .pp{color:#d73948}
+
+/* 折叠板书 */
+details.board{margin:14px 0 4px;border:1px dashed var(--line);border-radius:8px;background:var(--panel2);overflow:hidden}
+details.board>summary{cursor:pointer;list-style:none;padding:9px 14px;font-size:13px;font-weight:700;color:var(--accent);display:flex;align-items:center;gap:8px;-webkit-user-select:none;user-select:none}
+details.board>summary::-webkit-details-marker{display:none}
+details.board>summary::before{content:"▸";font-size:11px;color:var(--amber-strong);transition:transform .16s}
+details.board[open]>summary::before{transform:rotate(90deg)}
+details.board>summary:hover{background:var(--accent-soft)}
+details.board .board-body{padding:0 14px 14px;display:grid;gap:12px}
+.board-img{display:block;width:100%;height:auto;border-radius:6px;border:1px solid var(--line);background:#fff}
+
+/* typ 的 note / tip / warn */
+.callout{display:flex;gap:10px;align-items:flex-start;border-radius:8px;padding:10px 13px;margin:12px 0;font-size:13.5px;border:1px solid var(--line)}
+.callout .ico{flex:0 0 auto;font-family:var(--mono);font-size:11.5px;font-weight:700;letter-spacing:.08em;padding-top:2px}
+.callout.note{background:var(--panel2);border-left:4px solid var(--line-strong)}
+.callout.note .ico{color:var(--ink-soft)}
+.callout.tip{background:var(--accent-soft);border-left:4px solid var(--accent)}
+.callout.tip .ico{color:var(--accent)}
+.callout.warn{background:var(--amber-soft);border-left:4px solid var(--amber-strong)}
+.callout.warn .ico{color:var(--amber)}
+
+/* 作业 */
+.homework{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-top:10px}
+.homework h4{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px}
+.homework h4::before{content:"";width:4px;height:15px;border-radius:2px;background:var(--accent)}
+.homework ul{margin:0;padding-left:19px;font-size:13.8px;display:grid;gap:5px}
+.homework li::marker{color:var(--accent)}
+.homework .prob{font-family:var(--mono);font-size:12.6px;background:var(--accent-soft);color:var(--accent-deep);border-radius:4px;padding:1px 7px;margin-right:6px}
+.homework .meta{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);font-size:12.8px;color:var(--ink-soft)}
+.homework .meta b{color:var(--ink)}
+
+/* 公式块：typ 里的 $...$ / 推导，成品里用等宽卡片呈现。
+   v11 起进公共层——算法六第 10 讲正文有 10 来处推导，原先只能每讲现写一遍。
+   这里刻意不引入 MathJax/KaTeX：本套笔记的公式一律写成「行内代码风」（见 D4），
+   上排版引擎会把它变成另一种样子，还多一层外链。 */
+.formula{font-family:var(--mono);font-size:13.5px;line-height:1.9;
+  background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);
+  border-radius:8px;padding:10px 14px;margin:10px 0;overflow-x:auto;color:var(--ink)}
+.formula b{color:var(--accent-deep)}
+.formula sub,.formula sup{font-size:11px}
+.formula .big{font-size:16px;font-weight:700;color:var(--accent-deep)}
+
+/* 图解说明：紧跟 figure 的一行话。图会自己说话，但「该看哪一块」得写出来，
+   否则读者只会看见一堆框。 */
+.fig-note{margin:6px 0 14px;padding-left:12px;border-left:2px solid var(--line-strong);
+  color:var(--ink-soft);font-size:13.5px;line-height:1.75}
+
+/* 下节预告 */
+.next-card{background:linear-gradient(135deg,var(--accent-soft),var(--panel2));border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-top:12px}
+.next-card .lab{font-family:var(--mono);font-size:11.5px;font-weight:700;letter-spacing:.12em;color:var(--accent)}
+.next-card p{margin:6px 0 0;font-size:15px;font-weight:700}
+
+/* 页脚 */
+.foot{margin-top:36px;padding-top:14px;border-top:1px solid var(--line);font-size:12.3px;color:var(--ink-soft);display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:space-between}
+
+@media (max-width:900px){
+  section.part,section.mod,.qhead{scroll-margin-top:62px}
+  .toc-in{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .toc-in::-webkit-scrollbar{display:none}
+  .toc a{white-space:nowrap}
+}
+
+@media (max-width:600px){
+  .page{--page-gutter:14px}
+  /* 表格常比视口宽 20px：让它自己滚，别让整页横向溢出 */
+  .cx-table{display:block;overflow-x:auto;white-space:nowrap}
+  .hero{padding:22px 0 4px}
+  .hero h1{font-size:22px}
+  .mod{padding:15px 13px 13px}
+  .qtitle{font-size:17px}
+  .cx-table{font-size:12.2px}
+  .cx-table th,.cx-table td{padding:6px 8px}
+  .spec-k{flex-basis:38px}
+  pre.code{font-size:11.8px}
+}
+
+@media (prefers-color-scheme:dark){
+  .code-wrap{background:#0d1f2b;border-color:#28455a}
+  .code-bar{background:#0a1a24;border-bottom-color:#223d4f}
+  .code-lang{color:#7fa9bd}
+  .copy-btn{color:#b9d4e2;background:#122734;border-color:#2b4a5e}
+  .copy-btn:hover{background:#183444;border-color:#3d6076;color:#e4f3fa}
+  .copy-btn.done{color:#8ff0cd;border-color:#8ff0cd;background:#0f2a24}
+  pre.code{color:#d9e8f2}
+  pre.code .cl:hover{background:rgba(255,255,255,.05)}
+  pre.code .ln{color:#4a6b7d}
+  pre.code .ct{color:#d9e8f2}
+  pre.code .cm{color:#8fa9b8}
+  pre.code .str{color:#8ff0a0}
+  pre.code .pp{color:#ff9aa8}
+  pre.code .ct span[style]{filter:brightness(1.32) saturate(1.12)}
+  .board-img{background:#fff}
+}
+
+/* ===== 合并版补充组件：主线链 / 要点格 / 纲要卡 / 三题对照卡 ===== */
+
+/* 主线链 */
+.chain{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap;margin:14px 0}
+.chain-step{flex:1 1 118px;min-width:0;background:var(--panel2);border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:8px;padding:10px 12px}
+.chain-step p{margin:4px 0 0;font-size:12.6px;color:var(--ink-soft);line-height:1.62}
+.cs-h{display:flex;align-items:center;gap:7px;font-size:13.5px}
+.cs-n{flex:0 0 auto;width:19px;height:19px;border-radius:50%;background:var(--accent);color:#fff;font-family:var(--mono);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+@media (prefers-color-scheme:dark){.cs-n{color:#08202B}}
+.chain-arr{display:flex;align-items:center;font-family:var(--mono);color:var(--line-strong);font-size:13px;flex:0 0 auto}
+@media (max-width:640px){.chain-arr{display:none}}
+
+/* 要点格（三列） */
+.notes{display:grid;gap:9px;margin:12px 0;grid-template-columns:1fr}
+@media (min-width:600px){.notes{grid-template-columns:repeat(3,1fr)}}
+.notes .note{border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:12.8px;background:var(--panel2);line-height:1.7;color:var(--ink-soft)}
+.notes .note b{display:block;margin-bottom:3px;font-family:var(--mono);font-size:12.2px;color:var(--accent)}
+.notes .note code{font-size:11.8px}
+
+/* 知识纲要三块 */
+.outline-cards{display:grid;gap:10px;margin:2px 0 14px;grid-template-columns:1fr}
+@media (min-width:680px){.outline-cards{grid-template-columns:repeat(3,1fr)}}
+.oc{border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;padding:11px 13px;background:var(--panel2)}
+.oc-no{display:inline-block;font-family:var(--mono);font-size:11.5px;font-weight:700;color:var(--accent);border:1px solid var(--accent);border-radius:4px;padding:0 6px;margin-bottom:5px}
+.oc h4{margin:0 0 4px;font-size:14.5px}
+.oc p{margin:0;font-size:12.6px;color:var(--ink-soft);line-height:1.68}
+
+/* 三题对照卡 */
+.pcards{display:grid;gap:10px;margin:12px 0;grid-template-columns:1fr}
+@media (min-width:680px){.pcards{grid-template-columns:repeat(3,1fr)}}
+.pcard{border:1px solid var(--line);border-radius:8px;padding:11px 13px;background:var(--panel2)}
+.pc-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px}
+.pc-top h4{margin:0;font-size:13.8px}
+.ptype{flex:0 0 auto;font-family:var(--mono);font-size:10.8px;font-weight:700;letter-spacing:.06em;color:var(--amber);background:var(--amber-soft);border:1px solid var(--amber-strong);border-radius:4px;padding:0 5px}
+.pcard p{margin:0 0 6px;font-size:12.6px;color:var(--ink-soft);line-height:1.62}
+.pcard ul{margin:0;padding-left:16px;font-size:12.2px;color:var(--ink-soft);line-height:1.72}
+.pcard li::marker{color:var(--accent)}
+.pcard code{font-size:11.6px}

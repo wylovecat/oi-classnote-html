@@ -1,0 +1,53 @@
+/* ===== figure.css —— 图件层（每讲的**唯一**手写部分，通常只有这一段）=====
+   用法：把本文件复制到 <课次>/.build/figure.css，只改下面的别名桥接。
+   细则（树节点、连线、代码条、Demo 外壳）已经在
+   assets/figure.css 里跨讲复用，不必再抄——以前每讲手抄 30 多个类，
+   漏一个（比如 svg .nd text 的 pointer-events）就会静默丢交互。
+
+   别名桥接为什么必须有：纪要的 SVG 写的是 --surface / --band / --amber-fill
+   这套名字，成品用的是 --panel / --line / --amber-strong。不桥接，
+   SVG 里的 var(--band) 没有兜底值就退回初始黑（也正是 A7 那个黑底条的成因）。
+   verify.py 第 5 组会把没解析到的变量名直接列出来。
+
+   三条禁忌：
+   1. 不要写 --x: var(--x) 这种「自引用式继承」——变量会失效退回黑。
+      要继承就**什么都不写**，:root 上的值本来就会继承下来。
+   2. 不要整份搬纪要的 CSS：它的 .note / .warn / .duo 会和成品同名类打架。
+   3. 纪要的「正文卡片」（.qcard / .insight / .chip）属于版面层，
+      放 extra.css，不要混进 figure.dv。
+*/
+
+figure.dv{
+  /* 图件容器与背景 */
+  --surface: var(--panel2);
+  --demo-bg: var(--panel);
+  --border: var(--line);
+  --band: var(--panel);
+
+  /* 琥珀（强调 / 高亮 / 箭头） */
+  --amber-fill: var(--amber-strong);
+  --amber-ink: var(--amber);
+  /* 注意：--amber-soft 不要写。base 的 :root 已有定义，直接继承即可。 */
+
+  /* 青绿（正确 / 覆盖成功） */
+  --teal: var(--accent);
+  --teal-soft: var(--accent-soft);
+
+  /* 语义色 */
+  --red: #C0341D;
+  --green: #15803D;
+  --on-accent: #fff;
+}
+
+@media (prefers-color-scheme: dark){
+  figure.dv{ --on-accent: #08202B; --red: #E0857C; }
+}
+
+/* ---- 本讲特有色块放这下面（没有就整段删掉）----
+   例如 .sum-grid / .sum-card / 某道题专用的对照卡。
+   这些不进 assets，因为它们的列数与内容跟具体讲次绑死。
+
+   注意：**不要**在这里写板书限高。那件事已经参数化到 build.json 的
+   `board_h`（build.py 会生成一条 @media print 覆盖），逐讲调数值即可，
+   不用再拷一份 CSS。
+*/

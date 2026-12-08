@@ -1,0 +1,243 @@
+{
+  "name": "oi-classnote-html",
+  "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
+  "version": "2.8.0",
+  "keywords": [
+    "课堂笔记",
+    "录音纪要",
+    "纪要链接",
+    "r.qq.com",
+    "voicerecorder",
+    "typst",
+    "html笔记",
+    "讲义",
+    "算法课",
+    "OI",
+    "typ_skeleton",
+    "板书图完整性",
+    "课堂讲义"
+  ],
+  "entry": "SKILL.md",
+  "resources": {
+    "references": [
+      "references/typst-notes-format.md",
+      "references/html-structure.md",
+      "references/pitfalls.md"
+    ],
+    "scripts": [
+      "scripts/_console.py",
+      "scripts/qq_recap.py",
+      "scripts/qq_recap_md.py",
+      "scripts/typ_skeleton.py",
+      "scripts/jsrefs.py",
+      "scripts/selftest.py",
+      "scripts/scaffold.py",
+      "scripts/progress.py",
+      "scripts/extract_figures.py",
+      "scripts/build.py",
+      "scripts/cpp_highlight.py",
+      "scripts/to_pdf.py",
+      "scripts/verify.py",
+      "scripts/pdf_audit.py",
+      "scripts/screen_preview.py",
+      "scripts/regress.py",
+      "scripts/iterate.py",
+      "scripts/gen_plan.py",
+      "scripts/gen_figure_css.py",
+      "scripts/gen_spec.py",
+      "scripts/gen_shell.py",
+      "scripts/gen_demos.py",
+      "scripts/browser_check.py",
+      "scripts/typst_html.py",
+      "scripts/bootstrap.py",
+      "scripts/gen_brief.py",
+      "scripts/place_figures.py"
+    ],
+    "assets": [
+      "assets/base.css",
+      "assets/extra.css",
+      "assets/print.css",
+      "assets/app.js",
+      "assets/build.json",
+      "assets/figure.css",
+      "assets/figure-lesson.css",
+      "assets/demos_template.py"
+    ]
+  },
+  "requires": {
+    "python": [
+      "pillow",
+      "beautifulsoup4",
+      "lxml",
+      "playwright"
+    ],
+    "python_optional": {
+      "pymupdf": "仅在 --pdf（导出 A4 并跑分页体检）时需要"
+    },
+    "network": [
+      "r.qq.com"
+    ]
+  },
+  "changelog": [
+    {
+      "version": "2.8.0",
+      "notes": [
+        "目标：把「完善笔记」从 26 分 5 秒压到 10 分钟内。实测（算法六第 11 讲，5 题 / 11 图 / 3 个 Demo）：机器侧 1.0 s 铺场 + 5.5 s 完整一轮，正文 70% 预填，人只剩读一页 brief、写 8~12 句短文本、写一张搬图表",
+        "时间去哪了（同一讲 v13 时期实测）：图件 CSS 四个静默缺陷要「改一版看一版图」往返 6 轮 ≈ 12 min；正文从零手打 5 张卡 ≈ 5 min；读 typ/转写/纪要三份长材料 ≈ 4 min；手工搬 10 个图 ≈ 3 min。四项分别由「修生成器」「预填」「brief」「映射表」吃掉",
+        "新增 scripts/typst_html.py：typ → HTML 片段的最小转换器（`=== 思路分析` 正文、`#warn[…]` 块、`= 学习目标` 这类一级小节）。不做完整 Typst 解析、不引第三方库，转不动的原样保留——它只负责给草稿填肉",
+        "scaffold.py 新增 --prefill：题意/思路/易错点直接取自 typ，图注取自纪要的 data-visual-relation，学习目标/作业布置/下节预告取自 typ 的一级小节。TODO 从 22 处降到 1 处（剩下的那处是「图解（待归位）」PART，搬完图即消失）",
+        "scaffold.py 把能推的短文本都推掉：首屏 kicker 的主题（typ 标题去掉「第N讲」）、meta 的时间（typ date:）、TOC 首项（第一个 PART 名）、页脚教师与年月（typ author:/date:）、generic PART 的副标题（正文第一句）",
+        "新增 scripts/bootstrap.py：一条命令做完 纪要→图件→题面卡（含 作业/ 里那一题）→figure.css→scaffold --prefill→brief，实测 1.0 s；失败即停（生成器的硬错直接中止）",
+        "新增 scripts/gen_brief.py：60 行 brief 取代三份长材料。最有价值的一列是「图在纪要哪个小节」——纪要按概念组织、typ 按题名组织，名字匹配 11 个图只中 1 个，但把小节名摆出来，人一眼就能对号入座",
+        "新增 scripts/place_figures.py：按一张映射表把「图解（待归位）」里的图搬进题卡/知识纲要（插在「易错点」之前，即 思路→图解→易错→代码），搬空后自动删掉该 PART 与 build.json 里那一项。10 个图从手工剪切粘贴变成一条命令",
+        "修 scaffold.py 一个静默丢图：PART 里既有题目又有「小节图」（如 知识纲要.png）时，只有 generic_section 会渲染小节图，那条分支进不去 → 图静默消失，verify 报「板书图 5（typ 启用 6）」。现在按分支补渲染，孤儿判据改为「按页面里真实的占位符」统计而不是按配置键（pitfalls B9）",
+        "verify.py 新增「正文无字面 TODO」：scaffold 在 kicker/part-sub/qtag/meta-bar/页脚 留的是纯文本 TODO，没有 .todo 类，旧判据永远报绿，而页面上挂着 15 处——机器全绿、学生一眼看到「TODO 主题」（pitfalls C17）",
+        "gen_brief.py 修一个换算 bug：os.path.splitext(\"A1820.spec.html\")[0] 得到 \"A1820.spec\"，与题号比永远不等，于是 brief 报「5 张题面卡全缺」。全仓库统一用 .split(\".\")[0]（pitfalls C18）",
+        "bootstrap.py 顺带把题面卡的「任务」行按 typ 的 `*目的*：…` 改写（gen_spec 只会拿描述末句兜底，常是「（这里写一句话的任务概括）」或「特别地，如果不能满足…」）",
+        "文档：SKILL.md 的「课后 10 分钟」整节重写成「10 分钟做完一份笔记（v14）」，含实测账与「哪些东西不再需要人写」清单；工作流总览加 0/5b 两步；pitfalls 新增 B9 / C17 / C18；README 快速开始与目录同步"
+      ]
+    },
+    {
+      "version": "2.7.0",
+      "notes": [
+        "本轮来自算法六第 11 讲（背包 DP）。四个缺陷的共同点是**名字或条件在解析时被悄悄改掉**：结构完整、verify 全绿、browser_check 全绿，只有肉眼看图或读 getComputedStyle 才知道",
+        "gen_figure_css.py：@media 条件丢失。取条件用 `head.split(None,1)[1] if \" \" in head else \"all\"`，遇到 `@media(max-width:480px)`（无空格，同样合法）就压成 `@media all{…}`——外壳还在、条件没了，桌面端两列对照图竖排。改为按前缀切，并在输出后自查 `@media all` 条数（多于纪要原文即报）",
+        "gen_figure_css.py：类名先存进变量、再拼进 class 属性（cls='dcell'; cls+=' w'）时，四种类名来源一个都收不到，`.dcell` 整族被裁掉（7 个 dp 格子退化成一串小字）。改为从**变量定义处**推类名；顺带修掉 `classList.toggle('on', o==='asc')` 把条件当类名的假噪声",
+        "assets/figure.css + VAR_ALIAS：同名同义的变量**不再桥接**。`--surface:var(--panel2)` 与 base.css 的 `--panel2:var(--surface)` 跨层成环，两个变量在 computed-value 阶段双双 invalid → 图件所有底色透明。`--surface` / `--surface-2` / `--ink-2` 本来同名同义，不写才是继承",
+        "verify.py 新增「CSS 变量引用链不成环」：把所有 `--x: …` 收成「名字→多个值」，沿 var() 走，绕回链上出现过的名字即成环。**不能按「后定义覆盖先定义」取值**——@media print 里那条具体色会把桥接盖住，注入反向用例时实测会漏判",
+        "browser_check.py 新增图件**对比度**判据：静态判据查成因（变量有没有定义、链成不成环），颜色算出来对不对只有浏览器知道。两档——< 2 判红（深底深字实测就是整段读不出），2~3 只提醒（小号浅灰标签是合理设计）。反向注入 `.fx{background:#12271f;color:#173229}` 判红（对比度 1.14）",
+        "regress.py 新增「变量成环」独测格：`--cyc-a:var(--cyc-b);--cyc-b:var(--cyc-a)`，两条都不是字面自引用，只有成环判据能抓——避免它只在「变量自引用」用例里被顺带触发（那样它失效也看不出来）",
+        "gen_figure_css.py：同名不同义修正。纪要的 `--code-bg` 是浅色胶囊（#eef0f8），成品是深色代码块底（#12271f）：名字对上、语义反了，图件里的 `code` 与公式条变成深底深字。现在读纪要自己的取值，是浅色才补 `figure.dv code{…}`",
+        "assets/demos_template.py：「控件触发后有反应」原来比「点完一圈后」的文本，被 Demo 末尾的**重置按钮**骗过（滚动数组、多米诺两个 Demo 双双假红）。改成每次点击前后各比一次",
+        "流程：教师导出件才是真源时（课堂笔记.typ 是 1.8 KB 空模板、真内容在算法六_11笔记.typ），先把导出件**复制**成 课堂笔记.typ，整条链以它为真源，回写也只改它",
+        "文档同步：README 重写「快速开始」第 4 步（figure.css 不再手抄）、目录清单与验证记录补 v13；SKILL.md 加 v13 小节；pitfalls.md 新增 A11~A14 / C15 / D17",
+        "iterate.py：题面卡预检改成「只查被占位符引用到的题号」。原来要求每个题号都有 .build/spec/<题号>.spec.html，而 build.py 只在段文件里出现 <!--__SPEC_xxx__--> 时才需要它——整块手写 .spec 的讲次（周六 1720 算法六第 11 讲，4 题全手写）被一句「缺题面卡」直接 exit 1，build/verify 单独跑却一切正常。预检必须和真正的消费者用同一套前提（pitfalls C16）。反向测试：藏起一张 spec → 仍报缺并停。",
+        "把历史课次重刷了一遍：周六 0830算法七/10、1720算法六/10、1720算法六/11、周日 0830算法四/11、1330算法五/11、1720算法七/11 六讲重生成 figure.css 并重建，全部转绿（selftest 的提示从 18 条降到 12 条，成环一类全清）；旧文件留在 .build/backup-v13/。"
+      ]
+    },
+    {
+      "version": "2.6.0",
+      "notes": [
+        "新增 scripts/scaffold.py：一条命令生成 .build/ 的全部机械骨架（build.json + 分段 HTML + app.js + lesson.css + 三份公共 CSS），实测 0.3 s。手写的 61 KB 产物里只有约 6 KB 真正需要人写，其余全被生成掉",
+        "scaffold 生成的每一处待写内容都是 <p class=\"todo\">TODO …</p>：黄底可见（联系图上一眼看出还剩多少）、verify 判红（无残留 TODO）、progress 可数",
+        "新增 scripts/progress.py：报「还剩几处 TODO + 每张题卡写到哪一档」，区分**草稿档**（结构完整+有思路+有易错，约 320 字/卡，约 10 分钟）与**讲透档**（≥550 字/卡，约 40 分钟）。两档分开报，避免把「10 分钟」说成能出讲透版",
+        "verify.py 新增判据「无残留 TODO」：TODO 意味着「这段还没写」而非「排版有瑕疵」，必须停下而不是交付一份黄底文档",
+        "iterate.py 在 verify 之前先打 progress：骨架阶段 verify 只会说「没通过」，而人真正想知道的是「还剩几处」",
+        "scaffold.py 自动删掉从纪要继承的 app.js 里「给所有 pre.code 重新着色」那一段——成品里 pre.code 是构建出来的 <span class=\"cl\"> 结构，再走字符串替换会吃掉行号、打散着色、让复制按钮静默失效（见 pitfalls D12）",
+        "scaffold.py 的变体代码块（回溯版）排在 AC 代码**前面**：verify 取卡片最后一段 pre.code 做逐字比对，排反了两题立刻判红（实测踩到）",
+        "scaffold.py 对「匹配不到题目的 figure」不猜：统一放进「图解（待归位）」PART。纪要按概念组织、不按题目组织时（本讲 9 张图全部如此），任何基于名字的猜测都不可靠，塞错位置比标待归位更糟",
+        "SKILL.md 新增「课后 10 分钟赶一份笔记」一节：三段式时间表（30 s 抓纪要 → 3 s 骨架 → 写正文）、机械活清单、两档交付标准、三个会让 10 分钟变一小时的坑",
+        "references/pitfalls.md 新增 D12（从纪要抄 JS 会抄进重排代码块的脚本）/ D13（「N 分钟完成」必须落到可数档位）；清单补 3 条",
+        "实测：骨架就绪（scaffold + figure.css + build + verify）3.0 s；草稿档全绿产物 1.63 MB、五张题卡正文合计 1620 字，verify 全部通过"
+      ]
+    },
+    {
+      "version": "2.5.0",
+      "notes": [
+        "新增 scripts/selftest.py：跨讲次自检，把「typ 解析 + 已有产物」在全部课次上跑一遍（12 讲约 8 s）。抓的是**单讲看不出来、跨讲才暴露**的那一类退化",
+        "selftest 最有价值的一条判据：每题的 AC 代码里必须有 main —— AC 代码一定是完整程序，讲解片段一定没有主函数，这是「解析器悄悄换掉了代码」的唯一可靠特征",
+        "selftest 第二条：两题代码不得逐字相同 —— 同一份代码挂两个题号 = 有一个标错了（本讲 A0914 的代码在 typ 里被标成 A0618，verify 比的是「同题号两份」，发现不了）",
+        "selftest 的 --selfcheck 做反向测试：造坏 typ 确认判据真的会红，同时好 typ 必须判绿。反向测试的用例必须跟着修复一起更新，否则会空转（见 pitfalls C12）",
+        "selftest 第 8 条「题卡正文不得过薄」：一张卡可以 spec/code/board 三件套齐全、在 verify 眼里完全合格，而正文只有两句话。阈值 550 字从仓库 12 讲 40 多张题卡的真实字数分布校准（充分讲解 717~4083 字，纯骨架 196~421 字）；只 WARN，且只查题号形状的卡（知识点小节 m31/m32 字数天然少，按题卡阈值判会稳定误报）",
+        "新增 scripts/jsrefs.py：把「从脚本里抽 DOM id 引用」合成唯一实现。v9 之前 verify.py 与 extract_figures.py 各写一份，连续三次修同一个问题、每次都漏一个副本（见 pitfalls C11）",
+        "jsrefs 同时收三条绕法：getElementById / querySelector('#x') / **短包装函数**（从定义处推名字，不枚举名字）。包装函数叫 $id 还是 el 都能认",
+        "verify.py 与 extract_figures.py 在 want 为空时不再判绿：空集恒满足「全部存在」，而它的真实含义是「一个都没抽到」——本讲实测过 extract_figures 打印「0 个 id 全部有归属 ✓」而三个 Demo 全死",
+        "typ_skeleton.py：CODE_MARK 允许标记前有任意内容（`// >>> 搜索写法 oiAssist:note:code:A0612`），且**标记块优先**、无标记块不许覆盖。修的是「正文讲解片段顶掉 AC 代码」",
+        "typ_skeleton.py：非题目的二级标题（`== 内容提要` / `== 图解`）不再当题目，改用题号形状判断；非题标题必须重置 cur_q，否则它下面的图会算进上一题。新增 info['sections']",
+        "gen_figure_css.py：used_classes 再扫脚本里的 class=\"…\"——脚本用 innerHTML 拼出来的 `.blab/.par/.pnext/.pick` 四族以前整族被裁掉。并能正确解析 'pick'+(x?'hot':'') 这类拼接",
+        "gen_figure_css.py：VAR_ALIAS 补 10 个（--accent-text / --accent-soft-2 / --border-strong / --cell-a / --cell-b / --grey / --rose / --rose-soft / --teal / --teal-soft），棋盘格与对角线颜色不再退回初始值",
+        "gen_spec.py：反引号按 Markdown 行内代码转 <code>（题面里 `*` `.` 这类棋盘符号原来会露出字面反引号）；符号表补 \\lt / \\gt（A0612 的 $1<n<10$ 以前整张卡被判残留）",
+        "regress.py：图件 pre>code 那一格改为**按 DOM 取**，并只在前提成立时才加进用例矩阵。原来无条件加入，而本讲的 figure 里根本没有 pre>code，于是「改了但判据本就不该红」，regress 自己报错（见 pitfalls C10）",
+        "SKILL.md：工作流总览插入「第 2b 步 骨架自检」，交付前新增第 10 步；新增「跨讲次自检」一节与「改判据时的两条纪律」",
+        "references/pitfalls.md：新增 C11（判据写了两份）/ C12（反向测试用例空转）/ D11（位格子只靠亮暗表示 0/1）；清单补 6 条",
+        "README：新增 v9 节（七个真问题），验证记录补算法四第 11 讲实测（一轮 13.8 s / PDF 18.4 s / 22 页 / 0 半空页）"
+      ]
+    },
+    {
+      "version": "2.4.0",
+      "notes": [
+        "交付物改为纯 HTML：iterate.py 默认走 build→verify→browser_check→screen_preview（约 14 s），不再导出 A4 PDF；PDF 降级为 --pdf 显式开启（约 22 s）",
+        "assets/build.json 的 css 默认不含 print.css；build.py 在 css 里没有 print.css 时忽略 board_h 并打提示（它是打印专用旋钮，屏幕层不受影响）",
+        "screen_preview.py 列数按屏数自动选（约 5~6 列）：固定 4 列时 28 屏会排成 4×7 细长条，缩略图小到看不出版面",
+        "iterate.py --pages 在默认（无 PDF）路径下按「屏」取图，不再静默什么都不做；新增 --width",
+        "修掉一个「机器全绿、肉眼一看整段读不出」的真缺陷：base.css 的 code 浅底胶囊漏进图件深色 <pre>，浅底按行盒铺成一排横条、字色又是浅色，整段代码读不出内容。assets/figure.css 补 figure.dv pre code{background:none} 等三条",
+        "verify.py 新增判据「图件 pre 内的 code 已还原成纯文本」；regress.py 新增对应坏用例（现共 7 个用例）",
+        "gen_figure_css.py 新增未桥接变量自检：var(--x) 既没桥接也没兜底时直接点名（症状是文字退回初始黑/边框消失，页面不报错）",
+        "gen_figure_css.py 补 10 个变量桥接：--surface2/--edge/--up/--up-soft/--down/--down-soft/--font/--accent-contrast/--cm/--code-text",
+        "gen_spec.py 修四处：\\dfrac 未识别；\\{0,1\\} 的转义花括号被当分组删掉；「注意」行不过 LaTeX 转换；子任务#N 分档整段丢失",
+        "gen_spec.py 修 Markdown 列表被 ' '.join 拍平（A1403 的「任务」行曾变成读不通的长句）；范围行在「提示段只有一条注意」时改为从描述里抽含 ≤ 的括号片段，而不是塞整段描述",
+        "build.py 新增 spec_task 覆盖入口：「任务」行是题面卡里唯一必须人写的，手改 .build/spec/ 会被下次生成覆盖",
+        "iterate.py --expect-images 改为优先读 build.json 的 images 条数：对「有意内联注释图」的讲次，按 typ 启用数比对会永远报 FAIL",
+        "regress.py 修 _inject_into_last_code 的假绿：函数名与注释都写着「最后一段」，实际只取卡片里第一个 </code></pre>，本讲 A1403 卡内有多段片段时注入落错位置、判据不红",
+        "verify.py 打印层改为状态行而非提醒：交付物是 HTML 时 print.css 本来就该缺席，写成 soft() 会让正常状态混进待办堆",
+        "README / SKILL.md 同步：第 8 步改为「渲染检查（默认不出 PDF）」，依赖去掉 pdfplumber（pdf_audit 早已换 pymupdf）"
+      ]
+    },
+    {
+      "version": "2.3.0",
+      "notes": [
+        "gen_figure_css：解析时维护 @media 栈——早期正则把 @media 内层规则摊平成无条件规则，桌面端流程图与 2×2 卡片组会竖排成一条，且不报错",
+        "gen_figure_css：无 .类/#id 的纯元素选择器一律收窄进 figure.dv——否则 h1/nav a/th,td/button 会改掉 hero、吸顶目录与正文表格",
+        "gen_figure_css：VAR_ALIAS 补 --muted/--warn/--warn-soft/--text；纪要 :root 被丢弃后这四个无定义，图件文字退回初始黑",
+        "gen_figure_css：used_classes 同时扫 <script> 的 className= / classList.*——JS 动态创建的 .cell 整族以前被裁掉，25 个格子没有样式",
+        "gen_figure_css：丢弃 [data-keep-columns]/[data-grid] 的强制列数（移动端安全网的放行另一半，会把 5 列压成 2 列）",
+        "gen_figure_css：漏 --append 时打印显眼警告，不再静默产出没有 .fx/.console/.dcard 的样式表",
+        "verify.py：新增「图件公共类都有样式」，且要求 .fx 作为主语（被 .fx .w 后代规则骗过一版）",
+        "verify.py：id 引用同时收 $id(...) 等短包装；交互件选择器扩到 .cell / td[data-i] / data-visual-type 含「交互/填表」",
+        "build.py / verify.py：typ 的 ** 双星判据跳过 // 注释行（文件头使用说明里就有 标记**之间** 这类文字，每讲稳定假警报两条）",
+        "新增 scripts/regress.py：反向测试矩阵（六个坏用例 + 好文件必须判绿），逐条断言替换真的生效，支持跨讲次回归",
+        "SKILL.md 新增 v7 节：裁剪器四个静默缺陷、判据自己被骗的两处、链路「机器全绿≠可交付」的四个实例",
+        "明确 AC 代码**不验正确性**（typ 里的代码都已在 OJ AC 过）：verify.py 只查「页面代码 = typ 代码」的搬运错误，不引入 g++ / 样例 / 对拍（见 pitfalls D9）",
+        "SKILL.md 新增 demos.py 三条纪律：期望值现算、每个 check 独立 reload、视觉标记（✕）与数值分开断言",
+        "references/html-structure.md：新增 lesson.css 层（base→extra→lesson→figure→print）；板书图改为「一图一块」优先，.multi 只在两图合计放得下时用",
+        "references/pitfalls.md：新增 A9 / B0f / B0g / B0h / B0i / C6 / D8 / D9，清单补 9 条",
+        "已知取舍补算法七第 11 讲实测：150mm → 21 页含 1 个半空页；140mm → 20 页 0 半空页",
+        "实测耗时：同流程 19.4 s（build 1.0 / verify 1.9 / browser 4.3 / to_pdf 8.5 / pdf_audit 0.9），机器侧已无提速空间",
+        "新增 scripts/screen_preview.py 与 iterate.py --html-only：笔记只分享 HTML 时跳过 PDF 与打印体检，改用一次全页截图拼联系图，整轮 22.4 s → 13.9 s",
+        "回放实测了屏幕层的能力边界：版面塌陷能发现；样式丢失/颜色错误/分页问题都不能——后者必须靠 verify.py 静态判据，这条边界写进 SKILL.md 与 pitfalls D10"
+      ]
+    },
+    {
+      "version": "2.2.0",
+      "notes": [
+        "新增 scripts/extract_figures.py：纪要 figure → .build/svg，补上「脚本要、figure 没写」的 id，去重复角标，并对账孤儿 id",
+        "typ_skeleton：新增 disabled_images，把被 // 注释掉的 #image 记下来（本讲 A1528-p2 正是数据范围补充）",
+        "build.py：内联数与 typ 启用数分开报，并对注释掉的图逐条提示，不再让人误以为多了一张",
+        "verify.py：交互件改为结构判据（有 input/button 就算）；新增「题名与 typ 逐字一致」；反向测试已验证会红",
+        "SKILL.md 第 5 步重写：data-visual-id ≠ id 的欺骗性、带前导空白的判据、复制上一讲 .build 要清 svg",
+        "SKILL.md 第 3 步：被注释掉的图要单独看；已知取舍补两讲实测页数/填充率对照，140mm 起手",
+        "pitfalls 新增 A6 / B6 / C4 / D6 / D7 与三条清单项"
+      ]
+    },
+    {
+      "version": "2.1.0",
+      "notes": [
+        "build.py：板书图透明通道先垫白再转 RGB（RGBA 直接 convert 会打印成黑底，本讲 5 张里 4 张中招）",
+        "verify.py：交互件识别扩到 .console / button.cbtn；新增「id 无重复」硬判据",
+        "新增 scripts/pdf_audit.py：A4 尺寸 / 越界 / 图片数 / 每页填充率，点名「只剩一行」的废页",
+        "build.py：build.json 的 codes 改为可省略（省略即取 typ 全部 oiAssist 代码）；原先不写 codes 会得到空字典，三块代码全变未替换占位符",
+        "新增第 9 步「回写 typ」：数学模式写代码公式会编译失败，公式一律用反引号；回写不得改 oiAssist 代码与 #image 行",
+        "样式分层改为 base → extra → figure → print 四层，figure.css 在 figure.dv 上做变量别名桥接",
+        "打印分页补丁：多图 details 加 .multi 放开跨页、卡片组 avoid、标题 break-after:avoid、竖图限高 160mm",
+        "assets/build.json：css 补 figure.css，out 留空交给自动推导"
+      ]
+    },
+    {
+      "version": "2.0.0",
+      "notes": [
+        "新增 typ_skeleton.py：单一真源解析 PART/题号/板书图/代码",
+        "build.py：图片清单以 typ 为准，漏图即 exit(1)；产物名按仓库惯例推导；长代码块加 .long",
+        "verify.py：期望值全部从 typ 推导，去掉一次性数字；Demo 绑定改为扫 getElementById",
+        "assets：补全 CSS 变量别名（--mono/--line/--panel2 等），修复 TOC 换行与移动端表格溢出",
+        "SKILL.md：新增「纪要数值要验算」「浏览器层必查」「产物命名」三节",
+        "新增 references/pitfalls.md：A/B/C/D 四类坑与交付前清单"
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "notes": [
+        "首版：抓纪要 + 读 typ + 组装 + 四层校验 + A4 导出"
+      ]
+    }
+  ]
+}
