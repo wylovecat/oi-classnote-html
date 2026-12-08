@@ -474,6 +474,8 @@ robocopy "E:\GitHub\oi-classnote-html" "<工作区>\.skills\oi-classnote-html" /
 
 **只在一处改**（仓库那头），副本用上面的 `robocopy /MIR` 或 `git pull` 刷新；
 否则两份会分叉。副本里没有 `.git`，DSH 照样能用（它只读 `SKILL.md` 与脚本）。
+把上面那段存成脚本（例如 `_sync\mirror-skill.ps1`）可以一条命令复用，
+并且镜像完顺手按 `git ls-files` 逐个哈希对账，避免「看着同步了其实差一个文件」。
 
 ### 多个 skill 放在同一目录时
 
