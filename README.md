@@ -438,6 +438,14 @@ SKILL.md 让用这些组件，样式表里却没有，上一版产物里那几�
 
 ## 让 DSH 发现这个 skill（Windows）
 
+> **2026-12 起，本仓库的实体位置是 `E:\GitHub\oi-classnote-html`**（不再在
+> `F:\workspace\.skills` 下）。DSH 侧的联接是
+> `C:\Users\<你>\.dsh\skills\oi-classnote-html` → `E:\GitHub\oi-classnote-html`。
+> 仓库搬家后这条联接要重建（`cmd /c rmdir <联接>` 先删再
+> `New-Item -ItemType Junction -Path <联接> -Target E:\GitHub\oi-classnote-html`），
+> 因为 `E:\GitHub` 不在下面 `sync.ps1` 的扫描范围里。重建后 `git status`、
+> `git fetch`、脚本运行都应照旧（已实测）。
+
 DSH 只扫描固定根（`<项目根>/.dsh/skills`、`<dshHome>/skills`…），仓库里的 `.skills/` 不在其中，
 需要在用户根里建一层目录联接把它挂进去。`F:` 盘是 exFAT，**不支持 reparse point**，
 不能在 F: 上直接建 junction，所以联接要建在 C:：
