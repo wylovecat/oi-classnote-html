@@ -118,7 +118,8 @@ oi-classnote-html/
 ├── references/
 │   ├── typst-notes-format.md         typ 语法、oiAssist 标记块、classnote 版式
 │   ├── html-structure.md             DOM 约定、组件清单、校验判据
-│   └── pitfalls.md                   A/B/C/D 四类坑与交付前清单
+│   ├── pitfalls.md                   A/B/C/D 四类坑与交付前清单
+│   └── symptoms.md                   「现象 → 先查哪里」速查（SKILL 原来那张大表）
 ├── scripts/
 │   ├── _console.py                   Windows 控制台 GBK 保护（所有入口调一次 utf8()）
 │   ├── qq_recap.py                   抓纪要 → HTML + MD

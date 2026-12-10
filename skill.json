@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.16",
+  "version": "2.9.17",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -22,7 +22,8 @@
     "references": [
       "references/typst-notes-format.md",
       "references/html-structure.md",
-      "references/pitfalls.md"
+      "references/pitfalls.md",
+      "references/symptoms.md"
     ],
     "scripts": [
       "scripts/_typfile.py",
@@ -84,6 +85,15 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.17",
+      "notes": [
+        "v15.17 把 SKILL.md 的「常见错误」大表（113 行 / 1.2 万字）挪到 references/symptoms.md：它记录的是历史现象、多为已修，按现象查一次就够；SKILL 每次都要整份加载，留着相当于每轮多读 15% 的上下文",
+        "SKILL.md 该节改成「按现象查的完整表在 references/symptoms.md」+ 每轮都可能碰到的五条（机器全绿页面不对 / 可交互 figure 0 个 / 代码片段顶替 / 预填 0 张卡 / 整份 typ 被改换行）",
+        "SKILL.md 从 75.3k 字降到 63.6k 字（-15.5%）；加载成本按字算，中文约 1 字 1 token 级别",
+        "reference 里补 symptoms.md 到 resources；README 目录同步"
+      ]
+    },
     {
       "version": "2.9.16",
       "notes": [
