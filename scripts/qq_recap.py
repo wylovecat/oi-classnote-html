@@ -18,6 +18,8 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 
 try:                                   # Windows 控制台默认 GBK：print("✓") 会把整条判据带崩
@@ -28,7 +30,13 @@ except ImportError:                    # 单独拷走某个脚本时退化为无
 API = 'https://r.qq.com/wetype/api/getVoiceRecorderResult?share_token='
 
 
-def fetch(token: str) -> dict:
+def fetch(token: str, tries: int = 3) -> dict:
+    """取分享页的 JSON。**失败要能重试**：教室里网络抖一下不该让整轮白跑。
+
+    v15.15：以前是一次 `urlopen`，失败就抛裸 traceback——人看到的是
+    `URLError: <urlopen error [Errno 111]>`，既不知道是网络还是链接过期，
+    也不知道该不该重跑。现在：4xx 直接说「链接失效」；网络错误重试 3 次（1.5 s / 3 s 退避）。
+    """
     req = urllib.request.Request(
         API + token,
         headers={
@@ -38,8 +46,29 @@ def fetch(token: str) -> dict:
             'Accept': 'application/json, text/plain, */*',
         },
     )
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read().decode('utf-8'))
+    last = ''
+    for attempt in range(tries):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                body = r.read().decode('utf-8')
+            try:
+                return json.loads(body)
+            except ValueError:
+                raise SystemExit(
+                    '接口返回的不是 JSON（%d 字节），分享链接多半已失效：\n  %s'
+                    % (len(body), body[:120].replace('\n', ' ')))
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403, 404):
+                raise SystemExit('分享链接无效或已过期（HTTP %d）——重新复制 r.qq.com 的分享链接'
+                                 % e.code)
+            last = 'HTTP %d' % e.code
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            last = str(getattr(e, 'reason', e))
+        if attempt < tries - 1:
+            time.sleep(1.5 * (attempt + 1))
+    raise SystemExit('抓取纪要失败（重试 %d 次）：%s\n'
+                     '  ① 检查网络；② 链接可能过期；③ 也可以手动打开分享页，'
+                     '把 HTML 存到 .recap/（bootstrap 会直接用）' % (tries, last))
 
 
 def token_of(s: str) -> str:

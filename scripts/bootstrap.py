@@ -136,6 +136,13 @@ def main():
         sys.exit('没有 .recap/*.html —— 先跑 qq_recap.py，或用 --recap <链接>')
     recap = recaps[-1]
     print('  纪要：%s' % os.path.basename(recap))
+    if len(recaps) > 1:
+        # 选法是「按文件名排序的最后一份」。多份纪要多半是上一讲没清理，
+        # 选错会安静地产出「别的讲次」的内容——这里必须让人看见。
+        print('  ! .recap/ 里有 %d 份纪要，用的是按文件名排序的最后一份：%s'
+              % (len(recaps), os.path.basename(recap)))
+        print('    其余：%s —— 不是这一讲的请删掉或移走'
+              % '、'.join(os.path.basename(p) for p in recaps[:-1]))
 
     # 2) 图件
     run('figures', [os.path.join(HERE, 'extract_figures.py'), recap,

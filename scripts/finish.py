@@ -116,10 +116,17 @@ def main():
     if cand:
         product = sorted(cand, key=os.path.getmtime)[-1]
 
+    # 交付自检：把 iterate 报的进度抄进结算行——老师要问的就是「还剩几处没写」。
+    prog = ''
+    m = re.search(r'TODO (\d+) 处 ｜ 题卡 (\d+) 张 ｜ 草稿档 (\d+)/(\d+) ｜ '
+                  r'讲透档 (\d+)/(\d+)', out_iter)
+    if m:
+        prog = ' ｜ TODO %s ｜ 草稿档 %s/%s ｜ 讲透档 %s/%s' % (
+            m.group(1), m.group(3), m.group(4), m.group(5), m.group(6))
     print('')
-    print('回写 %d 题 ｜ 重建 ✓ ｜ 校验 ✓ %s ｜ 产物 %s'
-          % (n_back, '｜ typst ✓' if typst else '｜ typst 未装（跳过）',
-             os.path.basename(product) if product else '?'))
+    print('回写 %d 题 ｜ 重建 ✓ ｜ 校验 ✓%s ｜ %s%s'
+          % (n_back, ' ｜ typst ✓' if typst else ' ｜ typst 未装（跳过）',
+             os.path.basename(product) if product else '?', prog))
     print('收尾完成：%.2f s' % (time.time() - t0))
     if not a.full:
         print('提示：发版或动过浏览器层时跑 `finish.py --full`（多 3 s）')

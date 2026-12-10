@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.14",
+  "version": "2.9.15",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -84,6 +84,15 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.15",
+      "notes": [
+        "v15.15 抓纪要的失败处理分三类：HTTP 401/403/404 直接说链接失效（不重试）；返回非 JSON 时指出链接多半失效；网络错误/超时/5xx 退避重试 3 次（1.5 s、3 s），仍失败给三条出路（查网络/换链接/手动把分享页 HTML 存进 .recap/）",
+        "bootstrap 在 .recap/ 有多份纪要时点名：打印用的是哪份（按文件名排序最后一份）与其余文件，避免安静地用错讲次",
+        "finish 的结算行带上进度：TODO N ｜ 草稿档 x/y ｜ 讲透档 x/y（从 iterate 输出里取），不用再跑 progress.py",
+        "pitfalls 新增 D34（外部失败按「能否重试」分类）"
+      ]
+    },
     {
       "version": "2.9.14",
       "notes": [
