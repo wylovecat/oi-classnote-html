@@ -16,7 +16,7 @@
 所以本脚本对每个用例都**先断言替换真的生效**（`subn` 的 `n == 1`、
 或对比替换前后确实不同），再断言退出码。这两步缺一不可。
 
-## 用例（现为 10 格）
+## 用例（现为 11 格）
 
 覆盖 `verify.py` 的各层判据，另加一个「好文件必须判绿」——只测「坏文件变红」
 会漏掉「好文件也变红」这种过度敏感的新判据。
@@ -30,6 +30,7 @@
 | 孤儿变量 | 正文插 `fill:var(--nope)` | 红（`var() 引用都有定义或兜底`） |
 | 字面 TODO | 正文插 `<p class="sub">TODO 注入用例</p>`（**不带** `.todo` 类） | 红（`正文无字面 TODO`） |
 | 图件公共类无样式 | 删掉 `.fx{…}` 主规则、**故意保留 `.fx .w{…}` 后代规则** | 红（`图件公共类都有样式`） |
+| 板书放大注入件 | 整段删掉注入的 `assets/zoom.html` | 红（`板书图可放大`） |
 | typ 双星 | 挑一处单星粗体改成 `**` | **WARN 不是 FAIL**：退出码 0 且有 `!` |
 | 好文件 | 不改 | 绿 |
 
@@ -259,6 +260,17 @@ def build_cases(html, typ):
         cases.append(('typ 双星', html,
                       _changed(typ, typ.replace(target, '**%s**' % target[1:-1], 1),
                                'typ 粗体')))
+
+    # 8) 板书放大注入件：整段删掉，模拟「拿旧版 build.py 重建过」。
+    #    这一格必须存在：注入件缺了之后页面**完全正常**，只是点板书图没反应，
+    #    而 `verify` 的静态判据只能看「样式里有 .bz-view、脚本里绑了 board-img」
+    #    这对标记——不单独测一次，它随时会退化成永远绿。
+    k = html.find('<!-- 板书放大')
+    if k >= 0:
+        j2 = html.index('</body>', k)
+        zoomless = html[:k] + html[j2:]
+        if len(html) - len(zoomless) > 1000:
+            cases.append(('板书放大注入件', zoomless, None))
 
     # 7) 好文件：必须判绿
     cases.append(('好文件', html, None))

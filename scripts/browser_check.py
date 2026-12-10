@@ -16,6 +16,7 @@
   4. 交互 Demo 真操作一遍，比对文案（这是本脚本存在的主要理由）
   5. 没有元素「自己」撑破视口（滚动容器内部不算）
   6. 图件里「有自己底色」的容器，字/底对比度够不够（v13 新增）
+  7. 板书图点得开、放得大、关得掉（v15.32 新增，注入件 `assets/zoom.html`）
 
 用法：
     python browser_check.py <url> [--html 算法七_10课堂笔记.html]
@@ -118,6 +119,82 @@ def contrast_check(page):
          str(soft[:4]) if soft else '')
 
 
+def camera_check(page):
+    """板书放大：点得开、放得大、关得掉、关掉后页面复原。
+
+    为什么要有这一条：注入丢了、事件绑在被图片盖住的节点上、某个浏览器上
+    脚本抛错——三种失效**都不报错**，页面完全正常，只是点了没反应。
+    与「交互件失效是静默的」同一族，只有真点一下才看得见。
+
+    用真实坐标点击（`page.mouse`），不用 `dispatchEvent`：后者绕过命中测试，
+    恰好测不出「有东西盖在上面」这类失效（本脚本开头那段说明的老坑）。
+    """
+    n = page.evaluate("() => document.querySelectorAll('img.board-img').length")
+    if not n:
+        note(None, '板书放大（本讲无板书图，跳过）', '')
+        return
+    print('\n=== 板书放大 ===')
+    st = page.evaluate("""() => {
+      const d = document.querySelector('details.board');
+      const was = !!(d && d.open);
+      if (d && !d.open) d.open = true;
+      const im = document.querySelector('img.board-img');
+      if (!im) return {none: true};
+      im.scrollIntoView({block: 'center'});
+      const r = im.getBoundingClientRect();
+      return {x: r.left + r.width / 2, y: r.top + r.height / 2, was: was};
+    }""")
+    if st.get('none'):
+        note(None, '板书放大（找不到 img.board-img）', '')
+        return
+
+    page.mouse.click(st['x'], st['y'])
+    page.wait_for_timeout(120)
+    opened = page.evaluate("""() => {
+      const o = document.querySelector('.bz');
+      const i = document.querySelector('.bz-img');
+      return {on: !!o && o.hasAttribute('data-on'),
+              img: !!i && i.naturalWidth > 0,
+              ov: document.documentElement.style.overflow};
+    }""")
+    if not opened['on']:
+        check(False, '板书图点得开（放大查看器）',
+              '点上去没有反应——注入的 zoom.html 丢了，或事件没绑上')
+        return
+    check(opened['img'], '查看器里的图已解码', '' if opened['img'] else 'naturalWidth=0')
+    note(opened['ov'] == 'hidden', '打开时锁住背景滚动', opened['ov'])
+
+    # 双击放大：这一条同时证明「缩放中心跟着鼠标走」没写成「总是放大到左上角」
+    v = page.evaluate("""() => {
+      const r = document.querySelector('.bz-view').getBoundingClientRect();
+      return {x: r.left + r.width * 0.3, y: r.top + r.height * 0.4};
+    }""")
+    page.mouse.dblclick(v['x'], v['y'])
+    page.wait_for_timeout(120)
+    tr = page.evaluate("() => document.querySelector('.bz-img').style.transform")
+    import re as _re
+    m = _re.search(r'scale\(([0-9.]+)\)', tr or '')
+    sc = float(m.group(1)) if m else 1.0
+    check(sc > 1.5, '双击能放大', 'scale=%.2f %s' % (sc, tr))
+
+    page.keyboard.press('Escape')
+    page.wait_for_timeout(120)
+    closed = page.evaluate("""() => {
+      const o = document.querySelector('.bz');
+      return {on: !!o && o.hasAttribute('data-on'),
+              ov: document.documentElement.style.overflow};
+    }""")
+    check(not closed['on'], 'Esc 关得掉', '')
+    check(closed['ov'] == '', '关闭后页面滚动恢复', closed['ov'])
+
+    # 复原：details 的展开状态是页面状态，别把后面的判据带偏
+    if not st['was']:
+        page.evaluate("""() => {
+          const d = document.querySelector('details.board');
+          if (d) d.open = false;
+        }""")
+
+
 def check(cond, msg, detail=''):
     print('  %-44s %s %s' % (msg, '✓' if cond else '✗', detail))
     if not cond:
@@ -189,6 +266,86 @@ def geometry(page, label):
     }''')
     check(not wide, '无元素撑破视口（滚动容器内不计）', str(wide))
 
+    # 图件**内部**在窄屏上的两类塌陷（v15.32）。
+    #
+    # 为什么不是 `fig_preview`：那个脚本固定 1280 视口（图件按桌面版式截图），
+    # 而这两类缺陷**只在窄屏出现**。本讲实测（算法四第 10 讲，390px）：
+    #   · 双指针图的两个 `.tp-row` 被 `@media(max-width:480px){.tp-lab{width:100%}}`
+    #     压成竖排，头/骑士两串格子挤成一条，14 个格子压出图框 2~3px；
+    #   · 选书图 5 张人卡里 `.ab button` 的 `A·书1` 文字互相压住（4 对）。
+    # 两者都**页面不报错、verify 全绿、桌面版完全正常**——只有把视口切到 390
+    # 才看得见，而人不会每讲都手切一次视口截图。所以放在几何判据里，跟着
+    # `移动 390` 那一组自动跑。
+    #
+    # 参照物是**图件卡片**（与上面那条 SVG 判据同一个口径）：图框能吸收几像素，
+    # 真的伸出卡片才会盖到正文上。
+    #   · 跳过 svg 内部：矢量坐标系里 text 超出 viewBox 是图自己的设计问题，
+    #     已由上面「SVG 文字不越出图件」单独管；
+    #   · 跳过滚动容器里的元素：那是**故意**给的横向滚动条；
+    #   · 跳过 inline / absolute：inline 探出父盒子是排版常态（实测假阳性大户），
+    #     absolute 的角标（`DEMO` / 序号）本来就骑在边框上。
+    spill = page.evaluate('''() => {
+      const out = [];
+      document.querySelectorAll('figure.dv').forEach(f => {
+        const fr = f.getBoundingClientRect();
+        if (!fr.width) return;
+        let n = 0, worst = 0, who = '';
+        f.querySelectorAll('*').forEach(e => {
+          if (e.closest('svg')) return;
+          const s = getComputedStyle(e);
+          if (s.display === 'none' || s.display === 'inline' ||
+              s.position === 'absolute') return;
+          for (let p = e.parentElement; p && p !== f; p = p.parentElement) {
+            const ox = getComputedStyle(p).overflowX;
+            if (ox === 'auto' || ox === 'scroll') return;   // 故意可滚，不算
+          }
+          const r = e.getBoundingClientRect();
+          if (r.width < 2 || r.height < 2) return;
+          const dx = Math.max(fr.left - r.left, r.right - fr.right);
+          if (dx > 1.5) { n++; if (dx > worst) { worst = dx;
+            who = (e.className || e.tagName).toString().slice(0, 20); } }
+        });
+        if (n) out.push([f.getAttribute('data-visual-id') || '?', n,
+                         Math.round(worst), who]);
+      });
+      return out;
+    }''')
+    check(not spill, '图件子元素不压出图框（窄屏塌陷）', str(spill[:4]))
+
+    # 文字重叠：两个叶子文字节点用 **Range** 量（不是元素盒子——`<i>` 之类
+    # 会被撑宽，盒子重叠而字形离得远，实测假阳性大户），交叠超过小的那个 40%
+    # 才算「字叠字」。与 `fig_preview` 第 ② 条同一算法，只是那边跑桌面版。
+    # 历史产物实测：16 份里 3 份在 390px 命中（`subtree-count-code` 的
+    # 代码行与右对齐注释压在一起），桌面版 0 命中——确实只在窄屏发生。
+    overl = page.evaluate('''() => {
+      const out = [];
+      document.querySelectorAll('figure.dv').forEach(f => {
+        const texts = [...f.querySelectorAll('*')].filter(el => {
+          const s = getComputedStyle(el);
+          return s.display !== 'none' && el.children.length === 0 &&
+                 (el.textContent || '').trim().length >= 1 && !el.closest('svg');
+        }).slice(0, 240).map(el => {
+          const rg = document.createRange();
+          rg.selectNodeContents(el);
+          const r = rg.getBoundingClientRect();
+          return r.width > 0 ? r : el.getBoundingClientRect();
+        });
+        let n = 0;
+        for (let a = 0; a < texts.length; a++) {
+          for (let b = a + 1; b < texts.length; b++) {
+            const A = texts[a], B = texts[b];
+            const w = Math.min(A.right, B.right) - Math.max(A.left, B.left);
+            const h = Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top);
+            if (w > 3 && h > 3 &&
+                (w * h) > 0.4 * Math.min(A.width * A.height, B.width * B.height)) n++;
+          }
+        }
+        if (n) out.push([f.getAttribute('data-visual-id') || '?', n]);
+      });
+      return out;
+    }''')
+    check(not overl, '图件内文字不互相压住', str(overl[:4]))
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -244,6 +401,8 @@ def main():
                 [...document.images].map(i => i.decode().catch(() => {})))""")
             pg.screenshot(path=a.shot, full_page=True)
             print('  （顺带全页截图 → %s）' % a.shot)
+
+        camera_check(pg)
 
         if a.demo:
             import importlib.util

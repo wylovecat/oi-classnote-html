@@ -1,11 +1,12 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.31",
+  "version": "2.9.32",
   "keywords": [
     "课堂笔记",
     "录音纪要",
     "纪要链接",
+    "板书放大",
     "r.qq.com",
     "voicerecorder",
     "typst",
@@ -70,7 +71,8 @@
       "assets/build.json",
       "assets/figure.css",
       "assets/figure-lesson.css",
-      "assets/demos_template.py"
+      "assets/demos_template.py",
+      "assets/zoom.html"
     ]
   },
   "requires": {
@@ -88,6 +90,17 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.32",
+      "notes": [
+        "v15.32 新增 assets/zoom.html：板书放大查看器（camera），由 build.py 注入到每讲文档末尾——点板书图/回车打开，双击以**点击处**为中心放大 2.4×、滚轮 1×~8× 连续缩放、拖动/方向键平移、Esc 或点两侧黑边退出，触屏提示语按 pointer:coarse 换一套",
+        "三条约束写死在实现里：复用页面已内联的 data URI（零网络请求、零新增文件）、@media print 整块 display:none（PDF 链路不变）、无 img.board-img 的讲次直接 return；产物每讲多约 9.5 KB",
+        "判据三层：verify.py 5f 查注入件在不在（样式含 .bz-view 且脚本绑 img.board-img——不能找 .bz 元素，它是运行时建的，第一版就这么写把好产物判红了）；browser_check.py 第 7 组真点一次（开/图已解码/双击 scale>1.5/Esc/滚动恢复）；regress.py 第 11 格删掉注入件证明前两条会红",
+        "三个踩坑都写进注释：注释里的 </body> 字面量会踩到注入锚点（grep -c </body> 变 2）；pointerdown 上 preventDefault 会被 Chrome 连 dblclick 一起吞掉，双击放大静默失效；setPointerCapture 把 pointerup 重定向到容器，导致「点一下图就被关掉」，改判「按下点坐标 + 位图实际矩形（object-fit:contain 居中算式）」",
+        "夹具验证：iterate 2.0 s 全绿、--pdf 6 页/越界 0/半空页 0、browser_check 多 0.2 s、触屏 390×844 barOverflow 0；反向删除注入件时 verify/browser_check/regress 三条都按预期变红",
+        "历史产物不必重新 scaffold：重新 build.py 一次即带上；selftest 对旧产物这条默认只 WARN，与 v13「变量成环」同一处置"
+      ]
+    },
     {
       "version": "2.9.31",
       "notes": [

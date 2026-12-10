@@ -1,0 +1,240 @@
+<!-- 板书放大（camera）——build.py 把这段原样注入到文档末尾（body 收尾标签之前），每讲都带。
+
+     为什么需要它：板书是 1240×1754 的竖版扫描，塞进 612px 正文栏后，
+     数据范围、下标、边权那几行字永远看不清——而 typ 里这几行是**题面信息**，
+     不是装饰（漏一张 `-p2.png` 就少一条 `c_i ≤ 10^9` 的约束，见 README）。
+
+     为什么是「放大到某一点」而不是「铺满屏幕」：整图铺满时字还是小，
+     学生要的是「那一段写的是什么」。所以按点击位置定缩放中心（typstage 的
+     camera 是同一个模型），滚轮 / 双击继续推近，拖动平移，`0` 或「适应」回到全图。
+
+     三条硬约束：
+     1. 不产生网络请求、不新增文件——图片直接复用页面里已内联的 data URI；
+     2. 打印时整块 `display:none`，PDF 链路不受任何影响；
+     3. 没有 `.board-img` 的讲次（无板书）直接 return，不留空壳监听。
+-->
+<style>
+.board-img{cursor:zoom-in}
+.board-img:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.bz{position:fixed;inset:0;z-index:900;display:none;flex-direction:column;
+    background:rgba(10,12,16,.94);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.bz[data-on]{display:flex}
+.bz-bar{display:flex;align-items:center;gap:6px;flex:0 0 auto;padding:8px 12px;
+        color:#e9eef6;font-size:12.5px}
+.bz-hint{flex:1 1 auto;min-width:0;opacity:.65;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bz-btn{appearance:none;min-width:34px;height:30px;padding:0 10px;white-space:nowrap;
+        border:1px solid rgba(255,255,255,.22);border-radius:6px;background:rgba(255,255,255,.06);
+        color:#e9eef6;font:inherit;cursor:pointer}
+.bz-btn:hover{background:rgba(255,255,255,.14)}
+.bz-btn:focus-visible{outline:2px solid #7fb2ff;outline-offset:2px}
+.bz-view{position:relative;flex:1 1 auto;overflow:hidden;background:#0a0c10;
+         touch-action:none;cursor:grab}
+.bz-view[data-drag]{cursor:grabbing}
+/* 元素铺满视口、位图 object-fit:contain 居中：这样 transform-origin:0 0 的
+   坐标原点就等于视口左上角，「按点击位置缩放」的算式不用再考虑居中偏移。 */
+.bz-img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;
+        transform-origin:0 0;will-change:transform;cursor:zoom-in;
+        user-select:none;-webkit-user-drag:none}
+@media print{.bz{display:none!important}}
+@media (prefers-reduced-motion:reduce){.bz-img{transition:none!important}}
+</style>
+<script>
+(function () {
+  'use strict';
+  var imgs = document.querySelectorAll('img.board-img');
+  if (!imgs.length || document.querySelector('.bz')) return;
+
+  var MAX = 8, MIN = 1;
+  // 触屏上没有滚轮也没有 Esc：提示语必须跟着指针类型走，否则手机上写着
+  // 两个按不了的操作（「滚轮」「Esc 关闭」），比不写更糟。
+  var TOUCH = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  var ov, view, big, hint, scale, tx, ty, drag, lastFocus;
+
+  function build() {
+    ov = document.createElement('div');
+    ov.className = 'bz';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-modal', 'true');
+    ov.setAttribute('aria-label', '板书放大');
+    ov.innerHTML =
+      '<div class="bz-bar">' +
+        '<span class="bz-hint"></span>' +
+        '<button class="bz-btn" type="button" data-act="out" aria-label="缩小">−</button>' +
+        '<button class="bz-btn" type="button" data-act="in" aria-label="放大">+</button>' +
+        '<button class="bz-btn" type="button" data-act="fit" aria-label="适应窗口">适应</button>' +
+        '<button class="bz-btn bz-close" type="button" data-act="close" aria-label="关闭">关闭</button>' +
+      '</div>' +
+      '<div class="bz-view"><img class="bz-img" alt=""></div>';
+    document.body.appendChild(ov);
+    view = ov.querySelector('.bz-view');
+    big = ov.querySelector('.bz-img');
+    hint = ov.querySelector('.bz-hint');
+
+    ov.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('.bz-btn') : null;
+      if (!b) return;
+      var act = b.getAttribute('data-act');
+      if (act === 'close') close();
+      else if (act === 'in') zoom(1.4, cx(), cy());
+      else if (act === 'out') zoom(1 / 1.4, cx(), cy());
+      else if (act === 'fit') fit();
+    });
+    // Esc/方向键挂在 document 上：鼠标点过 `.bz-view`（不可聚焦的 div）之后
+    // 焦点会掉回 body，挂在 ov 上的 keydown 就再也收不到——这个坑只在
+    // 「先拖一下、再按 Esc」时出现，看起来像「关闭按钮坏了」。
+    document.addEventListener('keydown', onKey);
+    view.addEventListener('wheel', onWheel, {passive: false});
+    view.addEventListener('pointerdown', onDown);
+    view.addEventListener('pointermove', onMove);
+    view.addEventListener('pointerup', onUp);
+    view.addEventListener('pointercancel', onUp);
+    view.addEventListener('dblclick', onDbl);
+    big.addEventListener('dragstart', function (e) { e.preventDefault(); });
+  }
+
+  function cx() { return view.clientWidth / 2; }
+  function cy() { return view.clientHeight / 2; }
+
+  function clamp() {
+    var W = view.clientWidth, H = view.clientHeight;
+    if (scale <= 1) { tx = ty = 0; return; }
+    tx = Math.min(0, Math.max(W * (1 - scale), tx));
+    ty = Math.min(0, Math.max(H * (1 - scale), ty));
+  }
+
+  function apply() {
+    big.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(' + scale + ')';
+    var pct = Math.round(scale * 100) + '%';
+    if (TOUCH) {
+      hint.textContent = scale > 1.02
+        ? pct + ' · 单指拖动平移 · 双击或「适应」回到全图'
+        : '双击放大某处 · 点两侧黑边或「关闭」退出';
+    } else {
+      hint.textContent = scale > 1.02
+        ? pct + ' · 拖动平移 · 双击或 0 回到全图 · Esc 关闭'
+        : '滚轮或双击放大某处 · Esc 关闭';
+    }
+  }
+
+  // 按 (px,py) 这个点在视口里的位置缩放：该点缩放前后停在原地。
+  function zoom(factor, px, py) {
+    var ns = Math.min(MAX, Math.max(MIN, scale * factor));
+    if (Math.abs(ns - scale) < 1e-4) return;
+    var k = ns / scale;
+    tx = px - k * (px - tx);
+    ty = py - k * (py - ty);
+    scale = ns;
+    clamp(); apply();
+  }
+
+  function fit() { scale = 1; tx = ty = 0; apply(); }
+
+  function onWheel(e) {
+    e.preventDefault();
+    var r = view.getBoundingClientRect();
+    zoom(e.deltaY < 0 ? 1.18 : 1 / 1.18, e.clientX - r.left, e.clientY - r.top);
+  }
+
+  function onDbl(e) {
+    var r = view.getBoundingClientRect();
+    if (scale > 1.02) fit();
+    else zoom(2.4, e.clientX - r.left, e.clientY - r.top);
+  }
+
+  function onDown(e) {
+    if (e.button !== 0) return;
+    // 这里**不能** preventDefault：Chrome 会连同 dblclick 一起吞掉，
+    // 于是「双击放大」静默失效（先踩过这一版）。
+    // `px/py` 记的是按下点（相对视口）：`setPointerCapture` 会把随后的
+    // pointerup 重定向到 view 上，到时再看 `e.target` 已经分不清点的是图还是
+    // 两边那条黑边——这一版就是这样「点一下图就被关掉」的。
+    var r = view.getBoundingClientRect();
+    drag = {x: e.clientX, y: e.clientY, tx: tx, ty: ty, moved: false,
+            px: e.clientX - r.left, py: e.clientY - r.top};
+    view.setAttribute('data-drag', '');
+    if (view.setPointerCapture) { try { view.setPointerCapture(e.pointerId); } catch (_) {} }
+  }
+
+  function onMove(e) {
+    if (!drag) return;
+    if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 4) drag.moved = true;
+    tx = drag.tx + (e.clientX - drag.x);
+    ty = drag.ty + (e.clientY - drag.y);
+    clamp(); apply();
+  }
+
+  function onUp(e) {
+    var was = drag;
+    drag = null;
+    view.removeAttribute('data-drag');
+    // 点图两侧的黑边退出：手机上唯一的「返回」就是这一下（Esc 只有键盘有）。
+    // 两条限制：位移阈值区分「点一下」与「拖动」；只在未放大时成立——
+    // 放大之后整屏都是图，没有「空白」可点。
+    if (was && !was.moved && scale <= 1.02 && !inBitmap(was.px, was.py)) close();
+  }
+
+  // 位图在 view 里实际占的那块（object-fit:contain 居中）。用来判断
+  // 「这一下点的是图，还是图旁边那条黑边」。
+  function inBitmap(px, py) {
+    var W = view.clientWidth, H = view.clientHeight;
+    var iw = big.naturalWidth, ih = big.naturalHeight;
+    if (!iw || !ih) return true;
+    var k = Math.min(W / iw, H / ih), w = iw * k, h = ih * k;
+    return px >= (W - w) / 2 && px <= (W + w) / 2 &&
+           py >= (H - h) / 2 && py <= (H + h) / 2;
+  }
+
+  function onKey(e) {
+    if (!ov || !ov.hasAttribute('data-on')) return;
+    var k = e.key;
+    if (k === 'Escape') { e.preventDefault(); close(); return; }
+    if (k === 'Tab') {                       // 焦点只在查看器内部转
+      var bs = ov.querySelectorAll('.bz-btn');
+      if (!bs.length) return;
+      var first = bs[0], last = bs[bs.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      return;
+    }
+    var step = 70, px = cx(), py = cy();
+    if (k === '+' || k === '=') { e.preventDefault(); zoom(1.4, px, py); }
+    else if (k === '-' || k === '_') { e.preventDefault(); zoom(1 / 1.4, px, py); }
+    else if (k === '0') { e.preventDefault(); fit(); }
+    else if (k === 'ArrowLeft') { e.preventDefault(); tx += step; clamp(); apply(); }
+    else if (k === 'ArrowRight') { e.preventDefault(); tx -= step; clamp(); apply(); }
+    else if (k === 'ArrowUp') { e.preventDefault(); ty += step; clamp(); apply(); }
+    else if (k === 'ArrowDown') { e.preventDefault(); ty -= step; clamp(); apply(); }
+  }
+
+  function open(im) {
+    if (!ov) build();
+    lastFocus = document.activeElement;
+    big.src = im.currentSrc || im.src;
+    big.alt = im.alt || '板书';
+    ov.setAttribute('data-on', '');
+    document.documentElement.style.overflow = 'hidden';
+    fit();
+    ov.querySelector('.bz-close').focus();
+  }
+
+  function close() {
+    if (!ov || !ov.hasAttribute('data-on')) return;
+    ov.removeAttribute('data-on');
+    big.removeAttribute('src');         // 放开一份 data URI 的引用
+    document.documentElement.style.overflow = '';
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+
+  Array.prototype.forEach.call(imgs, function (im) {
+    var alt = (im.alt || '板书').replace(/\s+/g, ' ').trim();
+    im.setAttribute('title', '点击放大：' + alt);
+    im.setAttribute('tabindex', '0');
+    im.setAttribute('role', 'button');
+    im.setAttribute('aria-label', '放大查看板书：' + alt);
+    im.addEventListener('click', function () { open(im); });
+    im.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(im); }
+    });
+  });
+})();
+</script>

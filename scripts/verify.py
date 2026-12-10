@@ -435,6 +435,18 @@ def main():
              ('' if reset else ' → 缺 figure.dv pre code{background:none}'
                               '（深底上会叠浅色横条）'))
 
+    # 5f) 板书放大：注入件掉了。成因只有两种——用旧版 build.py 重建过，
+    #     或者把别的讲次的产物拷了过来。症状温和到极点：图片照旧显示、
+    #     折叠区照旧能展开，只是**点上去没反应**（v15.32）。
+    if soup.select('img.board-img'):
+        # 不能找 `.bz` 元素：查看器是**运行时**才建出来的，静态 DOM 里没有它。
+        # 只能查「样式里定义了 .bz-view」+「脚本里绑了 img.board-img」这一对。
+        zoom = ('.bz-view' in all_css and
+                'img.board-img' in ''.join(s.get_text() for s in soup.find_all('script')))
+        need(zoom, '板书图可放大（注入件在）' +
+             ('' if zoom else ' → 缺 .bz 查看器：build.py 没注入 assets/zoom.html，'
+                              '重新 build 即可'))
+
     print()
     print('=' * 46)
     if fails:

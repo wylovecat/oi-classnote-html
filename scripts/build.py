@@ -211,6 +211,19 @@ def main():
                 '@media print{.board-img{max-height:%s !important}}\n</style>'
                 % board_h, 1)
 
+    # ---- 0b) 板书放大：注入 assets/zoom.html（每讲都带，不设开关）----
+    # 为什么在 build 里注入、而不是让每讲抄一份：它是**公共件**，与图件 CSS 一样
+    # 每讲都要、又每讲都相同。抄进模板的后果是「历史讲次没有、新讲次才有」，
+    # 而学生打开的是历史产物。注入到 `</body>` 之前还顺带解决了层叠顺序——
+    # 它只用自己那套 `.bz*` 类，放在最后不会和 lesson.css 抢优先级。
+    if '</body>' in page:
+        zoom_src = os.path.join(os.path.dirname(HERE), 'assets', 'zoom.html')
+        # 取**最后**一个 `</body>`：正文里万一出现这个字面量（讲 HTML 的课、
+        # 或某段代码示例），`replace(..., 1)` 会把查看器塞进正文中间，
+        # 页面看起来仍然正常，只是查看器被包在段落里。
+        head, _, tail = page.rpartition('</body>')
+        page = head + read(zoom_src).rstrip('\n') + '\n</body>' + tail
+
     # ---- 0) 骨架：首屏 / meta / 目录由 shell 段生成 ----
     # 这三块的文字每讲都不同，结构却完全一样；手抄最容易出「TOC 锚点拼错」
     # 与「标题还留着上一讲」。目录直接由 typ 的题号表推，从根上不会错。

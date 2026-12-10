@@ -504,6 +504,30 @@ cat warns.md | python scripts/set_warns.py --root . --stdin
   一眼能看出「这句是抄来的、要改语气」，而不是以为是自己写的。
 
 
+### v15.32：板书图点得开（camera）
+
+板书是 1240×1754 的竖版扫描，塞进 612px 正文栏后整页缩成一张小图，
+而 `n ≤ 2×10^5`、`c_i ≤ 10^9` 这类**题面约束**恰好写在图最上面的小字里。
+所以点开折叠区只解决了「图出不出来」，没解决「看得见吗」。
+
+现在 `build.py` 把公共件 `assets/zoom.html` 注入到每讲文档末尾：点板书图（或
+聚焦后回车）打开全屏查看器，**双击以点击处为中心放大**、滚轮连续缩放、
+拖动平移、`Esc` 或点两侧黑边退出；触屏的提示语自动换成手指能做的操作。
+
+- **零额外成本**：复用页面里已内联的 data URI（不发请求）、打印时 `display:none`
+  （PDF 链路不变）、无板书图的讲次直接 `return`；产物每讲多约 9.5 KB。
+- **三条判据各管一层**：`verify.py` 5f 查「注入件在不在」（样式 `.bz-view` + 脚本
+  绑 `img.board-img`——**不能找 `.bz` 元素，它是运行时建的**）；
+  `browser_check.py` 第 7 组真点一次（开 / 放大 `scale>1.5` / `Esc` / 滚动恢复）；
+  `regress.py` 第 11 格删掉注入件，证明前两条会红。
+- **历史产物不用重新 `scaffold`**：重新 `build.py` 一次就带上；`selftest` 对旧产物
+  这条默认只 WARN（与 v13「变量成环」同一处置）。
+
+三个坑写在代码注释里，都是「页面正常、只有点一下才知道」：注释里的 `</body>`
+字面量会踩到注入锚点自己；`pointerdown` 上 `preventDefault()` 会连 `dblclick`
+一起吞掉（双击放大静默失效）；`setPointerCapture` 会把 `pointerup` 重定向到容器，
+于是「点一下图就被关掉」——所以关闭判定用**按下点坐标 + 位图实际矩形**。
+
 ### 复演：改完先跑一条命令
 
 真实讲次要等素材，**每一轮的改动怎么量**？用合成夹具：
@@ -1967,6 +1991,9 @@ for ch in pdf.pages[0].chars:
 - `scripts/gen_plan.py` — **段落计划**：typ 骨架 + 纪要标题树 + 题面卡一次对齐，出 `.build/plan.md`
 - `scripts/gen_demos.py` — **生成 `demos.py` 骨架**：每个交互 figure 四条机械判据 + TODO 桩
 - `scripts/regress.py` — **反向测试矩阵**：坏文件变红 / 双星只提醒 / 好文件判绿，三档都要对上（每改一条判据，都要有它自己那一格）
+- `assets/zoom.html` — **板书放大查看器**（v15.32）：由 `build.py` 注入到每讲
+  文档末尾，点击/回车打开，双击按点击处放大、拖动平移、`Esc` 退；
+  打印时隐身，无板书图的讲次自动跳过
 - `assets/figure-lesson.css` — 旧的手写模板（v6 起一般不再需要）
 - `assets/demos_template.py` — `gen_demos.py` 的模板（别直接跑）
 

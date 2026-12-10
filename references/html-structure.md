@@ -147,6 +147,7 @@ figure.dv{
 | `.qid` | 题号徽标 | 深绿底白字，等宽字体 |
 | `.qtag` | 难度/算法标签 | 琥珀底；`.solid` 为紫色 |
 | `.spec` | 题面卡片 | 虚线边框 |
+| `img.board-img` | 板书图；点击/回车打开**放大查看器** | `cursor:zoom-in`；查看器样式在 `.bz*`（`assets/zoom.html` 注入） |
 | `.mech-row` | 机制 chip | 虚线框，含 `code` |
 | `.callout.tip/.warn/.note` | 提示/易错/强调 | 左侧 4px 色条 |
 | `.chain` / `.chain-step` | 三步压缩链 | 640px 以上横向，打印纵向 |
@@ -290,6 +291,11 @@ for q, _, _ in info['questions']:
 
 ## 资源内联与打印
 
+- **板书图点开可放大**（v15.32）：`assets/zoom.html` 由 `build.py` 注入到文档末尾，
+  运行时把 `.bz` 查看器建出来（静态 DOM 里没有它，`verify.py` 因此查「样式 + 脚本」
+  这对标记，而不是查元素）。它复用图片已内联的 data URI，不发请求、不加文件；
+  `@media print` 里整块隐身，PDF 链路不受影响。改这两个文件时跑
+  `browser_check.py`（第 7 组真点一次）与 `regress.py`（第 11 格删掉注入件）。
 - 板书图**不要** `loading="lazy"`：它们在 `<details>` 里，懒加载永不触发，
   打印时 `naturalWidth = 0`，PDF 整块空白。
 - 长代码块（> 28 行）加 `.long`，打印时 `break-inside: auto`；
