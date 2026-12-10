@@ -417,8 +417,24 @@ def scan(root, pattern):
             if code and 'main' not in code:
                 hard.append('%s：%s 的代码里没有 main' % (rel, q))
                 notes.append('%s 无 main' % q)
-        seen = {}
+        # 硬：引用的图片文件不存在。typ 读得动、`typst compile` 才炸；
+        # 云盘同步漏了 img/ 时就是这样（v15.19）。
+        missing_imgs = {md.group(1) for md in
+                        re.finditer(r'^\s*#image\("([^"]+)"', txt, re.M)
+                        if not os.path.exists(os.path.join(os.path.dirname(t),
+                                                          md.group(1)))}
+        for img in sorted(missing_imgs):
+            hard.append('%s：引用的图片不存在：%s' % (rel, img))
+        # 硬：同一讲里题号重复（`== A0001` 出现两次 → 成品里两张同名卡）
+        ids = [q for q, _n, _s in qs]
+        for q in sorted({q for q in ids if ids.count(q) > 1}):
+            hard.append('%s：题号 %s 出现了 %d 次' % (rel, q, ids.count(q)))
+
+        seen, visited = {}, set()
         for q, _n, _s in qs:
+            if q in visited:      # 题号重复已经单独报过，别再拿它跟自己比
+                continue
+            visited.add(q)
             c = info['codes'].get(q, '')
             if not c:
                 continue

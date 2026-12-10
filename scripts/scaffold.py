@@ -596,6 +596,13 @@ def main():
             missing.append('  .build/svg/ 空 —— 先跑 extract_figures.py')
     if not recaps:
         missing.append('  .recap/ 空 —— 先跑 qq_recap.py 抓纪要')
+    # typ 引用的图必须真的在：云盘漏同步 / 改名时解析照样成功，`build.py` 才炸。
+    # 在铺场这一步就点名，省得写完文案才发现。
+    absent = sorted({p for paths in info['images'].values() for p in paths
+                     if not os.path.exists(os.path.join(root, p))})
+    if absent:
+        missing.append('  图片不存在：%s —— 检查 img/ 是否同步完整'
+                       % '、'.join(absent))
     if missing:
         sys.exit('前置材料不足：\n' + '\n'.join(missing))
     if not info['questions']:
