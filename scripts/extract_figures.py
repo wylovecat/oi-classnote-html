@@ -92,7 +92,17 @@ def main():
 
     figs = soup.select('figure[data-visual-id]')
     if not figs:
-        sys.exit('纪要里没有 figure[data-visual-id]，检查是不是抓到了空壳页')
+        # 「没有 figure」有两种：**空壳页**（抓到的是 Nuxt 的占位 HTML）和
+        # **纯文字纪要**（这讲确实没有图解 / Demo）。前者必须报错，后者是合法的。
+        # 用可见正文长度区分：空壳页只有导航和骨架，正文几十个字。
+        text = soup.get_text(' ', strip=True) if soup else ''
+        if len(text) >= 400:
+            if not a.dry_run:
+                os.makedirs(a.out, exist_ok=True)
+            print('纪要里没有 figure（纯文字纪要，正文 %d 字）—— 继续：题卡不插图' % len(text))
+            return 0
+        sys.exit('纪要里没有 figure[data-visual-id]，且正文只有 %d 字——'
+                 '多半抓到了空壳页，检查 qq_recap.py 的接口返回' % len(text))
 
     want = script_ids(soup)
 

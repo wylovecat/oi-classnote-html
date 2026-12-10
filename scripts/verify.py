@@ -279,11 +279,18 @@ def main():
     want = jsrefs.ids_from_soup(soup)
     # 只检查「脚本会取、页面必须有」的那部分；脚本里带存在性判断的也算缺失即降级
     missing = sorted(i for i in want if i not in ids)
-    # want 为空**不能判绿**：空集恒满足「全部存在」，而它的真实含义是
-    # 「一个都没抽到」——判据已经失效了。
-    need(bool(want) and not missing,
-         'Demo 脚本引用的 %d 个 id 全部存在' % len(want)
-         + ('' if want else '（一个都没抽到，判据已失效）'))
+    # want 为空**不能一律判绿**：空集恒满足「全部存在」，而它的真实含义可能是
+    # 「一个都没抽到」——判据已经失效了。但也有合法情形：这一讲**根本没有交互件**
+    # （纯文字纪要 / 只有板书图）。区分办法是看页面上有没有交互控件：
+    # 有控件却抽不到 id → 判据失效（红）；没控件 → 0 个引用是对的（绿）。
+    interactive = soup.select('figure.dv input, figure.dv button, '
+                              '.demo-shell, button.cbtn, .console button')
+    if want:
+        need(not missing, 'Demo 脚本引用的 %d 个 id 全部存在' % len(want))
+    elif interactive:
+        need(False, 'Demo 脚本引用的 0 个 id（页面上有交互件却抽不到，判据已失效）')
+    else:
+        print('  %-40s ✓' % '本讲没有交互 Demo（脚本引用 0 个 id）')
     if missing:
         print('     缺：%s' % missing)
     # 只报数字会有歧义：「引用的 1 个 id 全部存在」既可能是判据失效，

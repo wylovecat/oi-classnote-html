@@ -559,7 +559,11 @@ def main():
     recaps = sorted(glob.glob(os.path.join(root, '.recap', '*.html')))
     missing = []
     if not glob.glob(os.path.join(svg_dir, '*.html')):
-        missing.append('  .build/svg/ 空 —— 先跑 extract_figures.py')
+        # 纯文字纪要（没有 figure）是合法的：extract_figures 正常退出、svg 目录为空。
+        # 只有「纪要里有 figure 却一张都没抽出来」才算前置不足。
+        has_figs = bool(recaps) and 'data-visual-id' in read(recaps[-1])
+        if has_figs or not recaps:
+            missing.append('  .build/svg/ 空 —— 先跑 extract_figures.py')
     if not recaps:
         missing.append('  .recap/ 空 —— 先跑 qq_recap.py 抓纪要')
     if missing:

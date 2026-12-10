@@ -496,6 +496,7 @@ cat warns.md | python scripts/set_warns.py --root . --stdin
 python scripts/rehearse.py          # 铺场 → 代填易错点 → build/verify，约 1 s
 python scripts/rehearse.py --full   # 加浏览器层与联系图，约 3 s
 python scripts/rehearse.py --pdf    # 额外验打印路径（to_pdf + pdf_audit，+3 s）
+python scripts/rehearse.py --variants  # 再跑「无图纪要」变体（纯文字纪要也能跑，+2 s）
 python scripts/rehearse.py --keep   # 保留临时目录，产物可打开看
 ```
 

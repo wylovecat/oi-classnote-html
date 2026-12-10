@@ -99,6 +99,8 @@ def main():
                     help='加上浏览器层与联系图（iterate 默认一轮）')
     ap.add_argument('--pdf', action='store_true',
                     help='额外验一次打印路径（to_pdf + pdf_audit，约 +3 s）')
+    ap.add_argument('--variants', action='store_true',
+                    help='额外跑「无图纪要」变体（纯文字纪要也能铺场、校验，约 +2 s）')
     ap.add_argument('--keep', action='store_true', help='保留临时目录')
     a = ap.parse_args()
 
@@ -209,6 +211,34 @@ def main():
     page = open(htmls[0], encoding='utf-8').read() if htmls else ''
     hint_ok = ('作业提示（选做）' in page and 'id="a0003"' not in page)
 
+    # 「无图纪要」变体：真实课堂里会有纯文字的一讲（没有图解 / Demo）。
+    # 它以前会让 bootstrap 直接死在 extract_figures 的「没有 figure」上。
+    figless_ok = None
+    if a.variants:
+        vroot = tempfile.mkdtemp(prefix='rehearse_nofig_')
+        vlesson = os.path.join(vroot, '01')
+        shutil.copytree(FIXTURE, vlesson)
+        recap = open(os.path.join(FIXTURE, '复演纪要.html'), encoding='utf-8').read()
+        recap = re.sub(r'<figure.*?</figure>', '', recap, flags=re.S)
+        recap = re.sub(r'<script>.*?</script>', '', recap, flags=re.S)
+        os.makedirs(os.path.join(vlesson, '.recap'), exist_ok=True)
+        open(os.path.join(vlesson, '.recap', 'recap.html'), 'w',
+             encoding='utf-8').write(recap)
+        rc_v1, out_v1, _ = run([py, os.path.join(HERE, 'bootstrap.py'),
+                                '--root', '.'], vlesson)
+        md_v = '\n'.join('## %s\n%s' % (q, t) for q, t in FILL_WARNS.items())
+        rc_v2, _o, _ = run([py, os.path.join(HERE, 'set_warns.py'),
+                            '--root', '.', '--stdin'], vlesson, stdin_text=md_v)
+        rc_v3, out_v3, dt_v = run([py, os.path.join(HERE, 'iterate.py'),
+                                   '--root', '.', '--fast'], vlesson)
+        figless_ok = (rc_v1 == 0 and rc_v2 == 0 and rc_v3 == 0
+                      and '未通过' not in out_v3)
+        print('  无图纪要    %5.2f s   %s' % (dt_v, '✓ 铺场+校验通过' if figless_ok else '✗ 见下'))
+        if not figless_ok:
+            print('\n'.join((out_v1 + out_v3).splitlines()[-12:]))
+        if not a.keep:
+            shutil.rmtree(vroot, ignore_errors=True)
+
     checks = [
         ('预填字数 ≥ %d' % PREFILL_MIN_CHARS, pre_chars >= PREFILL_MIN_CHARS,
          '%d 字' % pre_chars),
@@ -234,6 +264,8 @@ def main():
         ('构建与校验全绿', ok, ''),
         ('打印路径可导出（--pdf）', pdf_ok if pdf_ok is not None else True,
          '' if pdf_ok is not None else '（未要求，跳过）'),
+        ('无图纪要也能跑通', figless_ok if figless_ok is not None else True,
+         '' if figless_ok is not None else '（未要求，跳过）'),
         ('有产物 HTML', bool(htmls), '%.0f KB' % size),
     ]
     bad = [name for name, passed, _d in checks if not passed]

@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.10",
+  "version": "2.9.11",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -83,6 +83,16 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.11",
+      "notes": [
+        "v15.11 支持纯文字纪要（没有 figure 的一讲）：以前 bootstrap 会死在 extract_figures 的「没有 figure」上，而「空壳页」和「确实没图」是两件事",
+        "extract_figures 用可见正文长度区分：0 figure 且正文 ≥ 400 字 → 正常退出（纯文字纪要）；< 400 字 → 报错（空壳页，提示检查接口）。scaffold 的前置检查同步放宽（只有「纪要有 figure 却没抽出来」才算缺）",
+        "verify 的「0 个 id 引用」按证据判（C36）：页面上有交互控件却抽不到 → 红（判据失效）；一个交互件都没有 → 绿（打印「本讲没有交互 Demo」）",
+        "rehearse 新增 --variants：从同一夹具去掉 figure 与 script 再跑一遍铺场 → set_warns → iterate --fast（约 +2 s），断言「无图纪要也能跑通」",
+        "SKILL/README 复演命令与交付清单补 --variants 与无图纪要；pitfalls 新增 C36"
+      ]
+    },
     {
       "version": "2.9.10",
       "notes": [
