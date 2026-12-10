@@ -264,7 +264,8 @@ def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None, tag=None
         L.append(pre['body'])
     else:
         L.append('    <h4 class="sub">TODO 思路小标题</h4>')
-        L.append('    ' + todo('思路', '这段讲清「怎么想到的」，不是复述题面'))
+        L.append('    ' + todo('思路', '写进 typ 这道题下面（写在这里会在 finish 重建时被覆盖）：'
+                                   '讲清「怎么想到的」，不是复述题面'))
 
     # 图解 / 交互：按匹配到的顺序放
     for f in figs:

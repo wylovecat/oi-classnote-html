@@ -114,7 +114,9 @@ figure.dv .codehead{font-family:var(--mono);font-size:11.6px;font-weight:700;let
    `color`（`.codebox pre{color:#c9dcf0}`），所以默认继承、只给已知深色容器补浅色。 */
 figure.dv pre code{background:none;padding:0;border:0;border-radius:0;
   font-size:inherit;color:inherit}
-figure.dv pre{color:inherit}
+/* 默认用**零特异性**，让纪要自己的 `.flip-card pre{color:…}` 这类规则赢：
+   纪要给深色容器配了浅色字，我们不该用 `figure.dv pre` 去盖掉它（v15.22）。 */
+:where(figure.dv pre){color:inherit}
 /* 深色代码容器：这些类名下 `pre` 的底色是深的，字必须浅。
    `.codewrap` 来自真实讲次的纪要（算法七第 11 讲实测）；新容器漏了会被
    `browser_check` 的对比度判据点名。 */

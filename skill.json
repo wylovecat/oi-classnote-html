@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.21",
+  "version": "2.9.22",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -86,6 +86,15 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.22",
+      "notes": [
+        "v15.22 第三讲真跑（算法五第 12 讲 最短路）：typ 是纯空壳（只有板书/代码），验证草稿路径——bootstrap 0.5 s / 预填 0（正确）/ 草稿 3972 字；gen_typ_draft --apply 插 3 题（A1756 纪要无对应小节）且 typst compile 一次通过；再 bootstrap 预填 3 卡 4093 字、TODO 13→7；补完后 0；finish 2.7 s、默认一轮 3.6 s（4 题/8 图 0 几何异常）",
+        "修①：单段「思路」被判成题意、body 变空（A1756 人写 76 字段落）——兜底改为「只有一段时不当 purpose」（题意前缀除外），并给 scaffold 的 思路 TODO 加上「写进 typ，否则 finish 重建会覆盖」",
+        "修②：纪要自己的 `.flip-card pre{color:var(--code-ink)}` 被上一轮的 `figure.dv pre{color:inherit}`（特异性更高）盖成深字，对比度 1.14；默认规则改为零特异性 `:where(figure.dv pre)`，纪要规则优先，已知深色容器仍补浅色（A17 补记）",
+        "pitfalls 新增 C43；A17 补「两版修法」与零特异性"
+      ]
+    },
     {
       "version": "2.9.21",
       "notes": [

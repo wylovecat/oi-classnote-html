@@ -482,7 +482,10 @@ def parse_lesson(typ_text):
                 plain = re.sub(r'<[^>]+>', '', blocks(first))
                 looks_mean = bool(re.match(r'^\*?(目的|目标|题意)\*?\s*[:：]',
                                            paras[0]))
-                if looks_mean or len(plain) <= 120:
+                # 只有一段时别把它当 purpose：否则这段就"消失"了（body 空 → TODO）。
+                # 真讲次（算法五第 12 讲 A1756）就一段 76 字的思路，被判成题意，
+                # 卡片上「思路」成了空的。带「题意：」前缀的除外。
+                if looks_mean or (len(plain) <= 120 and len(paras) > 1):
                     purpose = blocks(first)
                     parts = ['\n\n'.join(paras[1:])] if paras[1:] else []
         out[cur]['purpose'] = unstash(purpose, tables) if purpose else purpose
