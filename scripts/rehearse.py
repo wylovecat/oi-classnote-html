@@ -135,6 +135,13 @@ def main():
     # 「易错点草稿：N 张卡」那一行到不了这里（v15.7 实测）。
     n_draft = sum(open(p, encoding='utf-8').read().count('易错点 · 草稿')
                   for p in glob.glob(os.path.join(lesson, '.build', 'part*.html')))
+    # 反向测试：草稿没改写时，`finish` 必须**停下**而不是把草稿写进 typ。
+    # （工具越顺手，越要确认它的门还在——见 C2「校验器没红过」。）
+    rc_gate, out_gate, _dt_gate = run([py, os.path.join(HERE, 'finish.py'),
+                                       '--root', '.', '--build-dir', '.build'],
+                                      lesson)
+    gate_ok = rc_gate != 0 and '还有易错点是草稿' in out_gate
+
     n_fill, _fill_out, dt_fill = fill_warns(lesson, py)
     print('  写易错点    %5.2f s   草稿 %d 张卡 → set_warns 写入 %d 题'
           % (dt_fill, n_draft, n_fill))
@@ -150,26 +157,23 @@ def main():
     if not ok:
         print('\n'.join(out2.splitlines()[-14:]))
 
-    # ---- 回写：页面上的易错点 → typ 的 #warn → 再从 typ 重建一遍 ----
-    # 这一步以前是手工的（抄 HTML、补 typ 语法、`> # @` 转义），
-    # 而且回写完必须能从 typ 重建出同样的页面，否则「回写」等于没写。
-    rc3, out3, dt3 = run([py, os.path.join(HERE, 'gen_typ_back.py'),
-                          '--root', '.', '--apply'], lesson)
-    n_back = field(r'已回写 (\d+) 题', out3, 0, int)
+    # ---- 收尾：一条 finish.py 做四件事（回写 → 重建 → 校验 → 编译）----
+    # 它以前是三步、三次工具调用；现在一次调用，顺序固定：
+    # 先回写再重建，才能证明「页面能从 typ 重建出来」。
+    rc3, out3, dt3 = run([py, os.path.join(HERE, 'finish.py'),
+                          '--root', '.', '--build-dir', '.build'], lesson)
+    n_back = field(r'回写 (\d+) 题', out3, 0, int)
     typ_after = open(os.path.join(lesson, '课堂笔记.typ'), encoding='utf-8').read()
     wrote = rc3 == 0 and n_back > 0 and '#warn[' in typ_after
-    rc4, _out4, dt4 = run([py, os.path.join(HERE, 'bootstrap.py'),
-                           '--root', '.', '--force'], lesson)
-    rc5, out5, dt5 = run([py, os.path.join(HERE, 'iterate.py'), '--fast'], lesson)
-    ok2 = rc4 == 0 and rc5 == 0 and '未通过' not in out5
-    # 回写出来的 Typst 必须能编译（`<` `#` `@` 转义错了这里才会红）。
-    # 没装 typst 的机器跳过，不算失败——但装了就必须过。
-    typst = shutil.which('typst')
+    ok2 = rc3 == 0 and '收尾完成' in out3
+    if not ok2:
+        print('\n'.join(out3.splitlines()[-16:]))
+    print('  收尾 finish %5.2f s   回写 %d 题   校验 %s'
+          % (dt3, n_back, '✓' if ok2 else '✗'))
     typst_ok = None
-    if typst:
-        rc6, _out6, _dt6 = run([typst, 'compile', '课堂笔记.typ',
-                                os.path.join(lesson, '.build', '_rehearse.pdf')], lesson)
-        typst_ok = rc6 == 0
+    if shutil.which('typst'):
+        typst_ok = 'typst ✓' in out3
+
     # 回写的内容要真的出现在**从 typ 重建**的页面上：只写进 typ、页面没变，
     # 等于「回写了一半」（比如插到了别的小节、或转义把文字吃掉了）。
     page2 = ''
@@ -182,10 +186,6 @@ def main():
     backups = glob.glob(os.path.join(lesson, '.build', 'backup', '*', '*.html'))
     backup_ok = any('二分方向写反' in open(p, encoding='utf-8').read()
                     for p in backups)
-    print('  回写 typ    %5.2f s   写入 %d 题；再铺场+校验 %5.2f s   %s'
-          % (dt3, n_back, dt4 + dt5, '✓ 仍全绿' if ok2 else '✗ 回写后不一致'))
-    if not ok2:
-        print('\n'.join(out5.splitlines()[-12:]))
 
     htmls = glob.glob(os.path.join(lesson, '*课堂笔记*.html'))
     size = os.path.getsize(htmls[0]) / 1024.0 if htmls else 0
@@ -206,6 +206,7 @@ def main():
         ('易错候选 ≥ %d 题' % WARN_CAND_MIN, n_cand_q >= WARN_CAND_MIN,
          '%d 题' % n_cand_q),
         ('易错点草稿已预填', n_draft >= 1, '%d 张卡' % n_draft),
+        ('草稿未改写时 finish 会停', gate_ok, '反向测试'),
         ('set_warns 批量写入', n_fill >= 1, '%d 题' % n_fill),
         ('作业提示按小节渲染', hint_ok, '不算题卡'),
         ('易错点写回 typ', wrote, '%d 题' % n_back),

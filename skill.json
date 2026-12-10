@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.8",
+  "version": "2.9.9",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -25,6 +25,7 @@
       "references/pitfalls.md"
     ],
     "scripts": [
+      "scripts/finish.py",
       "scripts/set_warns.py",
       "scripts/gen_typ_back.py",
       "scripts/rehearse.py",
@@ -82,6 +83,18 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.9",
+      "notes": [
+        "v15.9 目标：收尾一条命令。原来 gen_typ_back --apply / bootstrap --force / iterate / typst compile 是 4 次工具调用（4 轮往返），顺序固定、失败语义固定",
+        "新增 scripts/finish.py：build → gen_typ_back --apply → bootstrap --force → iterate(--fast|默认) → typst compile，任一步红即停并打印关键输出；--dry-run 只打印会跑什么；--full 带浏览器层",
+        "顺序是判据：先 build 再回写（否则回写读的是上一次产物，typ 会被写进过期内容）；先回写再重建（否则看不出插错小节/转义吃字）；重建后再 verify（校验页面而不是 typ）；最后编译（转义错了只有编译能发现）",
+        "草稿未改写时直接停下并提示用 set_warns；回写 0 题时照常继续（说明 typ 已是最新）",
+        "输出一行结论：回写 N 题 ｜ 重建 ✓ ｜ 校验 ✓ ｜ typst ✓ ｜ 产物 …；实测 --fast 1.9 s、--full 4.7 s",
+        "rehearse 的回写段改为调用 finish（一次调用覆盖原来三步），断言不变：回写内容出现在重建页面、覆盖前有备份、typst 通过",
+        "SKILL 第 9 步与 10 分钟表改为 finish；pitfalls 新增 D31（收尾顺序是判据）与一条清单"
+      ]
+    },
     {
       "version": "2.9.8",
       "notes": [

@@ -108,7 +108,7 @@ browser_check → screen_preview 串成一条，失败即停。
 | 读材料 | 只读 `.build/brief.md`（60 行，取代 typ/转写/纪要三份长文；每题附纪要原文与**易错候选**） | 1–2 min |
 | 搬图 | `place_figures.py` + 一张映射表（brief 的「所在小节」列就是依据） | 1–2 min |
 | 短文本 | 只剩「易错点」：`scaffold` 先填成 **草稿**，用 `set_warns.py` **一次写完整讲**（别再一题一次编辑）；`qtag` / 首屏 sub / 摘要已预填 | ~1 min |
-| 收尾 | `iterate.py`（含浏览器层与联系图）+ 按红项改 | 1–2 min |
+| 收尾 | `set_warns` 之后 `iterate.py --fast` 按红项改；最后 `finish.py` 一条命令（回写→重建→校验→编译） | 1–2 min |
 | 回写 | `typst compile` | 1 min |
 
 ```bash
@@ -1710,11 +1710,17 @@ typ 是老师上课用的那一份，HTML 是发给学生的。只改 HTML，两
 **先跑工具，再手改例外**（v15.6）：
 
 ```bash
+python scripts/finish.py --root .          # 构建 → 回写 → 重建 → 校验 → 编译，一条命令
+python scripts/finish.py --root . --full   # 发版/动过浏览器层时
+```
+
+它内部按固定顺序跑 `build → gen_typ_back --apply → bootstrap --force → iterate → typst`，
+**顺序本身是判据**（先落页面，回写才不是旧内容；先回写再重建，才能证明页面从 typ 长出来）。
+草稿会被拒绝回写并停下提示。要看中间过程时再单独跑：
+
+```bash
 python scripts/gen_typ_back.py --root .          # 只出片段 .build/typ-warns.typ
 python scripts/gen_typ_back.py --root . --apply  # 写进 课堂笔记.typ（原文件先备份）
-typst compile 课堂笔记.typ
-python scripts/bootstrap.py --root . --force     # 从 typ 重建，确认页面没变
-python scripts/iterate.py --fast                 # 必须仍全绿
 ```
 
 它只回写**页面里才有、typ 里没有**的那部分：`.callout.warn` → `#warn[…]`

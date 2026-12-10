@@ -198,7 +198,10 @@ def main():
         print('! %d 张卡的易错点还是草稿，**不回写**（先改写成「会怎么错 + 怎么发现」'
               '再删掉「草稿」）：%s' % (len(drafts), ' '.join(drafts)))
     if not blocks:
-        print('没有要回写的易错点（typ 里已有 #warn，或页面上还没写）')
+        if drafts:
+            print('没有可回写的内容：先把上面的草稿改写成「会怎么错 + 怎么发现」。')
+        else:
+            print('没有要回写的易错点（typ 里已有 #warn，或页面上还没写）')
         if skipped:
             print('  已有 #warn 的题：%s' % ' '.join(skipped))
         return 0
