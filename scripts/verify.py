@@ -21,7 +21,7 @@ import argparse
 import re
 import sys
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Comment
 
 sys.path.insert(0, __file__.rsplit('\\', 1)[0].rsplit('/', 1)[0])
 import typ_skeleton  # noqa: E402
@@ -185,6 +185,8 @@ def main():
     #     人写的正文里出现「TODO」两个字仍不判红。
     lit = []
     for node in (soup.body.find_all(string=re.compile(r'TODO')) if soup.body else []):
+        if isinstance(node, Comment):      # 注释里的 TODO 不是页面上的 TODO
+            continue
         par = node.parent
         if par.name in ('style', 'script'):
             continue
@@ -193,6 +195,23 @@ def main():
         lit.append(str(node).strip()[:22])
     need(not lit, '正文无字面 TODO' +
          ('' if not lit else ' → %d 处：%s' % (len(lit), lit[:4])))
+
+    # 1e) 「草稿」字样（v15.7）：scaffold 会把纪要里「像坑」的句子预填成
+    #     `<span class="ico">易错点 · 草稿</span>`。草稿是**起点**，不是成品：
+    #     学生看到的「易错点」必须是改写成「会怎么错 + 怎么发现」的句子。
+    #     只看文本节点，跳过注释（prefill 注释里有「草稿」二字，不该判红）。
+    drafts = []
+    for node in (soup.body.find_all(string=re.compile(r'草稿')) if soup.body else []):
+        # `find_all(string=…)` 连 HTML **注释**一起返回——prefill 注释里就有
+        # 「易错点草稿」四个字，不跳过的话这一条永远红（v15.7 实测）。
+        if isinstance(node, Comment):
+            continue
+        par = node.parent
+        if par.name in ('style', 'script'):
+            continue
+        drafts.append(str(node).strip()[:22])
+    need(not drafts, '正文无「草稿」字样' +
+         ('' if not drafts else ' → %d 处：%s' % (len(drafts), drafts[:4])))
 
     print()
     print('=== 2) AC 代码逐字比对 ===')

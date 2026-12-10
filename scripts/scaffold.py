@@ -201,7 +201,8 @@ def img_details(img_keys, imgs_by_key):
             '    </details>\n' % body)
 
 
-def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None, tag=None):
+def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None, tag=None,
+                  warn_draft=None):
     """一张题卡的完整骨架：题意 → 思路 → 图解 → 易错 → 代码 → 板书。
 
     `pre` 是 `typst_html.parse_lesson()` 里这道题的那一项（v14）：
@@ -250,6 +251,17 @@ def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None, tag=None
 
     if pre.get('warns'):
         L.extend('\n    ' + w for w in pre['warns'])
+    elif warn_draft:
+        # v15.7：typ 里没有 #warn、纪要里却有「像坑」的句子时，先填成**草稿**。
+        # 草稿带「草稿」两个字，`verify.py` 会判红——必须先改写成
+        # 「会怎么错 + 怎么发现」并删掉「草稿」，否则交付不了。
+        # 为什么不直接当成品：这些句子是老师口头讲的，未必是「错在哪」。
+        L.append('    <!-- prefill：易错点草稿摘自纪要；改写成 ①②③ 后删掉「草稿」二字 -->')
+        L.append('    <div class="callout warn">')
+        L.append('      <span class="ico">易错点 · 草稿</span>')
+        L.append('      <span>%s</span>'
+                 % '；'.join(htmllib.escape(c) for c in warn_draft))
+        L.append('    </div>')
     else:
         L.append('\n    <div class="callout warn">\n'
                  '      <span class="ico">易错点</span>\n'
@@ -364,7 +376,7 @@ def lesson_short_texts(pre_secs):
     return sub, desc
 
 
-def qtag_map(recap_html, questions):
+def qtag_map(recap_html, questions, secs=None):
     """题号 → 「这题考什么」短标签：只取**标题直接命中题名**的纪要小节。
 
     纪要的小节标题常常就是那句考点（`3.1越狱：正难为反`、`1.2 还是全排列：
@@ -377,7 +389,8 @@ def qtag_map(recap_html, questions):
     out = {}
     if not recap_html:
         return out
-    secs = gen_brief.assign_sections(gen_brief.recap_sections(recap_html), questions)
+    if secs is None:
+        secs = gen_brief.assign_sections(gen_brief.recap_sections(recap_html), questions)
     names = {q: nm for q, nm, _s in questions}
     for sec in secs:
         q = sec.get('q')
@@ -559,7 +572,14 @@ def main():
                 for p in glob.glob(os.path.join(spec_dir, '*.spec.html'))}
     recap_html = read(recaps[-1])
     app_js, app_note = build_app_js(recap_html)
-    tags = qtag_map(recap_html, info['questions']) if a.prefill else {}
+    if a.prefill:
+        import gen_brief
+        rec_secs = gen_brief.assign_sections(
+            gen_brief.recap_sections(recap_html), info['questions'])
+        tags = qtag_map(recap_html, info['questions'], rec_secs)
+        warn_draft = gen_brief.warn_candidates(rec_secs, info['questions'])
+    else:
+        tags, warn_draft = {}, {}
 
     # ---- 图：typ 里每张图 → 一个键；题卡的进板书，section 的进对应 PART ----
     cfg_path = []
@@ -621,7 +641,8 @@ def main():
                                           img_keys_by_q.get(q, []),
                                           q in spec_ids,
                                           pre.get(q),
-                                          tags.get(q)))
+                                          tags.get(q),
+                                          warn_draft.get(q)))
             # 这个 PART 还分到了 PART 级的图？那说明它既有题又有理论段，
             # 把理论图单独起一段放，别丢。
             extra = fig_by_part.get(pname, [])
@@ -760,6 +781,17 @@ def main():
     if existing and not a.force:
         sys.exit('这些文件已存在，不覆盖（确实要重建请加 --force）：\n  %s\n'
                  '→ 想只补配置可以手工改 build.json。' % '\n  '.join(existing))
+    # `--force` 会把分段整份重建。分段里可能有**只存在于 HTML 的内容**
+    # （手改的图注、题意语气、还没回写 typ 的易错点）——直接覆盖就是静默丢失。
+    # 重建前先把将被覆盖的文件拷到 `.build/backup/<时间戳>/`，至少能找回。
+    # 与 D22（lesson.css 不覆盖）配套：那个是「人写的文件」，这些是「人改过的生成物」。
+    backup_dir = None
+    if existing and a.force and not a.dry_run:
+        backup_dir = os.path.join(bdir, 'backup',
+                                  __import__('time').strftime('%Y%m%d-%H%M%S'))
+        os.makedirs(backup_dir, exist_ok=True)
+        for f in existing:
+            shutil.copy2(os.path.join(bdir, f), os.path.join(backup_dir, f))
     if a.dry_run:
         print('会写：')
         for f in sorted(files):
@@ -791,6 +823,9 @@ def main():
              sum(len(v) for v in code_keys.values())))
     print('  TODO 共 %d 处（黄底 %d ｜ 字面 %d；verify 会逐条数）'
           % (n_todo + n_lit - n_both, n_todo, n_lit))
+    if backup_dir:
+        print('  覆盖前的分段已备份 → %s（%d 个文件；手改过的图注/语气/易错点可从这里找回）'
+              % (os.path.relpath(backup_dir, bdir), len(existing)))
     if a.prefill:
         short = []
         if tags:
@@ -804,6 +839,11 @@ def main():
         got = [q for q in pre if pre[q].get('body') or pre[q].get('purpose')]
         chars = sum(len(re.sub(r'<[^>]+>', '', pre[q].get('purpose', '') +
                                pre[q].get('body', ''))) for q in pre)
+        n_draft = sum(1 for q in warn_draft
+                      if not pre.get(q, {}).get('warns') and warn_draft.get(q))
+        if n_draft:
+            print('  易错点草稿：%d 张卡（摘自纪要，改写成 ①②③ 后删掉「草稿」；'
+                  'verify 会拦）' % n_draft)
         print('  预填 %d 张卡（题干/思路/易错摘自 typ，共约 %d 字，待核对）%s'
               % (len(got), chars,
                  '' if got else '—— typ 里没解析出「思路分析」，检查小节名'))

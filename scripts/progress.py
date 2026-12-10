@@ -70,7 +70,11 @@ def main():
         has_spec = bool(c.select('.spec'))
         has_code = bool(c.select('pre.code'))
         has_board = bool(c.select('details.board'))
-        has_warn = bool(c.select('.callout.warn'))
+        # 「易错点 · 草稿」不算写完：verify 会拦「草稿」字样，进度也不该报 ✓
+        # （v15.7：否则进度说「草稿档 2/2 可交付」、verify 却红在草稿上）。
+        warn_nodes = c.select('.callout.warn')
+        warn_draft = any('草稿' in w.get_text() for w in warn_nodes)
+        has_warn = bool(warn_nodes) and not warn_draft
         # 「有图解」有三种合法形态，别只认一种：
         #   · 纪要抠出来的交互/图解  → `<figure class="dv">`
         #   · 丘版排版里并列的图解    → `.board-fig`
@@ -97,7 +101,8 @@ def main():
         deep = draft and n_chars >= THIN_CHARS
         cards.append({
             'id': cid, 'todo': n_this_todo, 'chars': n_chars, 'sub': n_sub,
-            'warn': has_warn, 'fig': has_fig, 'code': has_code,
+            'warn': has_warn, 'warn_draft': warn_draft,
+            'fig': has_fig, 'code': has_code,
             'board': has_board, 'spec': has_spec,
             'draft': draft, 'deep': deep,
         })
@@ -119,7 +124,7 @@ def main():
                   % (c['id'],
                      flag(c['sub'] >= 1 and c['todo'] == 0),
                      flag(c['fig']),
-                     flag(c['warn']),
+                     ('草稿' if c.get('warn_draft') else flag(c['warn'])),
                      flag(c['code']),
                      flag(c['board']),
                      c['chars'],

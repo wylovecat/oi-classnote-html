@@ -97,9 +97,15 @@ def to_typst(node):
 
 
 def warn_blocks(card):
-    """一张卡里的所有 `.callout.warn` → 每个一段 Typst 文本。"""
-    blocks = []
+    """一张卡里的所有 `.callout.warn` → (每个一段 Typst 文本, 是否还是草稿)。"""
+    blocks, is_draft = [], False
     for c in card.select('.callout.warn'):
+        ico = c.select_one('.ico')
+        if ico is not None and '草稿' in ico.get_text():
+            # 草稿不能回写：回写之后 bootstrap 会把 typ 里的 #warn 当成品渲染，
+            # 「草稿」标记就丢了——错内容悄悄变成正式内容（v15.7）。
+            is_draft = True
+            continue
         txt = to_typst(c)
         txt = re.sub(r'[ \t]+\n', '\n', txt)
         txt = re.sub(r'\n{3,}', '\n\n', txt).strip()
@@ -107,7 +113,7 @@ def warn_blocks(card):
         if not txt or re.match(r'^TODO\b', txt):
             continue
         blocks.append(txt)
-    return blocks
+    return blocks, is_draft
 
 
 # ---------------- 插进 typ ----------------
@@ -172,6 +178,7 @@ def main():
     # 一次插进去，别让第二段被「已有 #warn」的防重判据挡掉。
     by_q = {}
     skipped = []
+    drafts = []
     for card in soup.select('section.mod[id]'):
         qid = (card.get('id') or '').upper()
         if not re.fullmatch(r'[A-Z]+\d{3,4}[A-Z0-9]*', qid):
@@ -179,11 +186,17 @@ def main():
         if qid in have_warns:
             skipped.append(qid)
             continue
-        bs = warn_blocks(card)
+        bs, is_draft = warn_blocks(card)
+        if is_draft:
+            drafts.append(qid)
+            continue
         if bs:
             by_q.setdefault(qid, []).extend(bs)
     blocks = [(q, b) for q, bs in by_q.items() for b in bs]
 
+    if drafts:
+        print('! %d 张卡的易错点还是草稿，**不回写**（先改写成「会怎么错 + 怎么发现」'
+              '再删掉「草稿」）：%s' % (len(drafts), ' '.join(drafts)))
     if not blocks:
         print('没有要回写的易错点（typ 里已有 #warn，或页面上还没写）')
         if skipped:

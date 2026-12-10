@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.6",
+  "version": "2.9.7",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -81,6 +81,19 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.7",
+      "notes": [
+        "v15.7 目标：预填之后最后一项人写内容（易错点）也不从白纸开始。scaffold 把 v15.5 的「易错候选」直接填成 `<span class=\"ico\">易错点 · 草稿</span>`，人改写成 ①②③ 再删掉「草稿」",
+        "两道门：verify.py 新增「正文无『草稿』字样」（硬红，挡交付）；gen_typ_back.py 发现 ico 是「易错点 · 草稿」就不回写 typ——否则 typ 里的 #warn 会在下次 bootstrap 时把草稿洗成成品（D29）",
+        "修 verify 自己的假红：soup.find_all(string=…) 连 HTML 注释一起返回，prefill 注释里就有「易错点草稿」，新判据一上线就必红；遍历时跳过 bs4.Comment，字面 TODO 那条也加同样守卫（C34）",
+        "scaffold --force 覆盖分段前先备份到 .build/backup/<时间戳>/ 并打印路径：回写循环里 --force 是常规动作，而分段里可能还有没回写的手改图注/语气/易错点（与 D22 的 lesson.css 保护配套）",
+        "rehearse 新增断言：易错点草稿已预填、覆盖前已备份分段（备份里要能找到刚被 typ 接管的那版易错点）；fill 步骤同时支持「TODO 占位」与「草稿 callout」两种起点；草稿数从分段文件数（bootstrap 只回显 scaffold 最后一行）",
+        "实测（复演夹具）：TODO 3 → 2（一处变成草稿）；回写 1 题、重建后全绿；冷启动 2.8 s",
+        "SKILL 的 10 分钟表与第 9 步同步；pitfalls 新增 C34、D29 与一条交付清单",
+        "progress.py 把「易错点 · 草稿」按未完成计：以前只数 .callout.warn，草稿会被算成「易错✓、草稿档可交付」，与 verify 的「草稿」判据打架；现在行内显示「易错草稿」且不算进草稿档"
+      ]
+    },
     {
       "version": "2.9.6",
       "notes": [

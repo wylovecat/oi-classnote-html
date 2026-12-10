@@ -93,7 +93,7 @@ oi-classnote-html/
 ├── SKILL.md                          主流程（9 步 + 四条硬约束）
 ├── README.md                         怎么用（本文件）
 ├── CHANGELOG.md                      迭代历史：每轮修掉哪些静默缺陷、判据怎么加、实测账
-├── skill.json                        元数据（v2.9.6）
+├── skill.json                        元数据（v2.9.7）
 ├── references/
 │   ├── typst-notes-format.md         typ 语法、oiAssist 标记块、classnote 版式
 │   ├── html-structure.md             DOM 约定、组件清单、校验判据

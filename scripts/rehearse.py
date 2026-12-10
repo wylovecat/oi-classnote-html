@@ -81,8 +81,16 @@ def prepare(root):
 
 
 def fill_warns(lesson):
-    """把每张卡里那句 `TODO 易错点…` 换成人写的文案（模拟最后一步）。"""
+    """把「待写 / 草稿」的易错点换成最终文案（模拟人改写那一步）。
+
+    scaffold 现在会先用纪要里的候选句预填成 `<span class="ico">易错点 · 草稿</span>`，
+    所以这里两种起点都要处理：TODO 占位、或草稿 callout。
+    """
     filled = 0
+    final = ('<div class="callout warn">\n'
+             '      <span class="ico">易错点</span>\n'
+             '      <span>%s</span>\n'
+             '    </div>')
     for p in glob.glob(os.path.join(lesson, '.build', 'part*.html')):
         s = open(p, encoding='utf-8').read()
         orig = s
@@ -92,8 +100,17 @@ def fill_warns(lesson):
             if not sec:
                 continue
             block = sec.group(0)
-            new = re.sub(r'<span>TODO 易错点[^<]*</span>',
-                         '<span>%s</span>' % text, block, count=1)
+            new = block
+            # 起点一：草稿 callout（连带那行 prefill 注释一起换掉）
+            m = re.search(r'[ \t]*<div class="callout warn">\s*'
+                          r'<span class="ico">易错点 · 草稿</span>.*?</div>\n?',
+                          new, re.S)
+            if m:
+                new = new[:m.start()] + (final % text) + '\n' + new[m.end():]
+            else:
+                # 起点二：TODO 占位
+                new = re.sub(r'<span>TODO 易错点[^<]*</span>',
+                             '<span>%s</span>' % text, new, count=1)
             if new != block:
                 filled += 1
                 s = s[:sec.start()] + new + s[sec.end():]
@@ -140,9 +157,13 @@ def main():
     brief = open(brief_p, encoding='utf-8').read() if os.path.exists(brief_p) else ''
     n_cand_q = brief.count('**易错候选**')
 
+    # 数草稿要看分段文件：bootstrap 只回显 scaffold 输出的最后一行，
+    # 「易错点草稿：N 张卡」那一行到不了这里（v15.7 实测）。
+    n_draft = sum(open(p, encoding='utf-8').read().count('易错点 · 草稿')
+                  for p in glob.glob(os.path.join(lesson, '.build', 'part*.html')))
     n_fill = fill_warns(lesson)
-    print('  写易错点    %s   代填 %d 张卡（模拟人写 2~4 条）'
-          % ('  —  ', n_fill))
+    print('  写易错点    %s   草稿 %d 张卡 → 改写/代填 %d 张（模拟人写 2~4 条）'
+          % ('  —  ', n_draft, n_fill))
 
     args = [py, os.path.join(HERE, 'iterate.py')]
     if not a.full:
@@ -182,6 +203,11 @@ def main():
     if htmls2:
         page2 = open(sorted(htmls2, key=os.path.getmtime)[-1], encoding='utf-8').read()
     round_trip = '二分方向写反' in page2
+    # `bootstrap --force` 覆盖分段前必须留备份——里面应该有「已被 typ 接管的
+    # 那版易错点」；没有备份的话，手改过的图注/语气就是静默丢失（v15.7）。
+    backups = glob.glob(os.path.join(lesson, '.build', 'backup', '*', '*.html'))
+    backup_ok = any('二分方向写反' in open(p, encoding='utf-8').read()
+                    for p in backups)
     print('  回写 typ    %5.2f s   写入 %d 题；再铺场+校验 %5.2f s   %s'
           % (dt3, n_back, dt4 + dt5, '✓ 仍全绿' if ok2 else '✗ 回写后不一致'))
     if not ok2:
@@ -205,10 +231,12 @@ def main():
         ('代填后 TODO = %d' % TODO_AFTER_FILL, todo1 == TODO_AFTER_FILL, str(todo1)),
         ('易错候选 ≥ %d 题' % WARN_CAND_MIN, n_cand_q >= WARN_CAND_MIN,
          '%d 题' % n_cand_q),
+        ('易错点草稿已预填', n_draft >= 1, '%d 张卡' % n_draft),
         ('作业提示按小节渲染', hint_ok, '不算题卡'),
         ('易错点写回 typ', wrote, '%d 题' % n_back),
         ('回写内容出现在重建后的页面', round_trip, ''),
         ('回写后从 typ 重建仍全绿', ok2, ''),
+        ('覆盖前已备份分段', backup_ok, '%d 个文件' % len(backups)),
         ('回写后的 typ 能 typst compile',
          typst_ok if typst_ok is not None else True,
          '' if typst_ok is not None else '（未装 typst，跳过）'),
