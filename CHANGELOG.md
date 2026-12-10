@@ -55,6 +55,7 @@ Demo 数据与题面不一致、重复 id、Demo 点不动，这五类都不会�
 
 | 轮次 | 一句话 | 对应版本 |
 | --- | --- | --- |
+| v15.29 | 竖版板书屏幕限高 72vh；figs.typ 依赖 figment 0.14.0 → 0.19.1；十讲写回备课目录 | 2.9.29 |
 | v15.28 | `bootstrap` 直接把 brief 打到输出里：省掉「再读一次文件」的一次往返 | 2.9.28 |
 | v15.27 | 第九、十讲真跑：A1663 的 `$$…$$` 与 `\gcd` 不再让题面卡拒写；新增 `references/real-runs.md`（十讲记录） | 2.9.27 |
 | v15.26 | 七、八讲真跑：字叠字是盒子假阳性；短文本兜底加占位检测与分句回退 | 2.9.26 |
@@ -99,6 +100,43 @@ Demo 数据与题面不一致、重复 id、Demo 点不动，这五类都不会�
 版本号以 `skill.json` 为准；轮次号 v2~v14 是同一套迭代的内部别名。
 
 ---
+
+## v15.29：竖版板书屏幕限高；figment 依赖改成 registry 有的版本；十讲写回
+
+### ① 竖版板书在屏幕上限高
+
+板书图多为竖版（1240×1754）。`.board-img{width:100%}` 在 612px 正文栏里会渲成
+约 860px 高——打开一张就占满整屏。现在屏幕端（`@media screen`）：
+
+```css
+.board-img{width:auto;max-width:100%;max-height:72vh;margin:0 auto}
+details.board .board-body{justify-items:center}
+```
+
+实测：900px 视口下 459×648、居中；`<details>` 打开仍看全。**打印端不受影响**
+（`print.css` 里另有 `board_h`）。联系图/浏览器层判据全绿。
+
+### ② `figment` 依赖：0.14.0 从未发布，改成 0.19.1
+
+算法七第 10 讲的 `figs.typ` 写的是 `@preview/figment:0.14.0` ——registry 上只有
+`0.1.0` 与 `0.19.1`（作者 wylovecat，就是这个包）。旧机器靠本地包缓存能编，
+换机器就 `typst compile` 失败。
+
+已把该讲 `figs.typ` 的 import 改成 **0.19.1**（顶部注释同步），源目录直接
+`typst compile 算法七_10笔记.typ` 通过（1.63 MB PDF）。API 兼容，`figs.typ` 里的
+六张图无需改。
+
+### ③ 十讲写回备课目录
+
+按你的要求，十讲的 **HTML 产物 + typ** 写回了 `笔记/` 下的原目录（8 讲还带了
+`.build/overrides.json`，保住手写的 qtag / 副标题）。每个被覆盖的文件都留了
+`.bak-20261210-144727` 备份。九讲的 typ 与源文件一致（回写无新增），只有
+「算法五第 12 讲」多了 3972 字草稿 + 一段标注为 `// 草稿` 的补充。
+
+写回的产物是**改完屏幕限高之后重新构建的**（十讲逐个 `bootstrap --force` +
+`iterate` 再拷），所以 HTML 里都带 `max-height:72vh`。十讲源 typ 写回后逐个
+`typst compile` 全部通过；抽查的产物 `verify` 全绿。
+
 
 ## v15.28：brief 直接打在 `bootstrap` 的输出里
 

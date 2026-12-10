@@ -81,6 +81,13 @@ details.board[open]>summary::before{transform:rotate(90deg)}
 details.board>summary:hover{background:var(--accent-soft)}
 details.board .board-body{padding:0 14px 14px;display:grid;gap:12px}
 .board-img{display:block;width:100%;height:auto;border-radius:6px;border:1px solid var(--line);background:#fff}
+/* 竖版板书（1240×1754）铺满 612px 正文栏时高约 860px，打开一张图就占满整屏。
+   屏幕端限高、等比缩放、居中；点开 `<details>` 仍能看全，只是不撑满窗口。
+   打印端不受影响（print.css 里另有 board_h 控制）。 */
+@media screen{
+  .board-img{width:auto;max-width:100%;max-height:72vh;margin:0 auto}
+  details.board .board-body{justify-items:center}
+}
 
 /* typ 的 note / tip / warn */
 .callout{display:flex;gap:10px;align-items:flex-start;border-radius:8px;padding:10px 13px;margin:12px 0;font-size:13.5px;border:1px solid var(--line)}

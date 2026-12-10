@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.28",
+  "version": "2.9.29",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -87,6 +87,15 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.29",
+      "notes": [
+        "v15.29 竖版板书屏幕限高：@media screen 下 .board-img{width:auto;max-height:72vh;margin:0 auto} + 居中；实测 900px 视口下 459×648，打印端不受影响（A19）",
+        "figs.typ 依赖修正：算法七第 10 讲的 @preview/figment:0.14.0 从未发布到 registry（只有 0.1.0 / 0.19.1），改为 0.19.1（API 兼容），源目录 typst compile 通过（C47）",
+        "十讲写回备课目录：HTML 产物 + typ（8 讲带 .build/overrides.json），逐个文件 .bak-20261210-144727 备份；十讲源 typ 写回后 typst compile 全部通过",
+        "pitfalls 新增 A19、C47"
+      ]
+    },
     {
       "version": "2.9.28",
       "notes": [
