@@ -105,7 +105,7 @@ browser_check → screen_preview 串成一条，失败即停。
 | 阶段 | 手段 | 用时 |
 | --- | --- | --- |
 | 铺场 | `bootstrap.py`（抓纪要→抽图→题面卡→figure.css→骨架→brief 六合一） | **1.0 s** |
-| 读材料 | 只读 `.build/brief.md`（60 行，取代 typ/转写/纪要三份长文；每题附纪要原文与**易错候选**） | 1–2 min |
+| 读材料 | brief 由 `bootstrap` **直接打出来**（60 行，取代 typ/转写/纪要三份长文；每题附纪要原文与**易错候选**），不用再单独读文件 | 1–2 min |
 | 搬图 | `place_figures.py` + 一张映射表（brief 的「所在小节」列就是依据） | 1–2 min |
 | 短文本 | 只剩「易错点」：`scaffold` 先填成 **草稿**，用 `set_warns.py` **一次写完整讲**（别再一题一次编辑）；`qtag` / 首屏 sub / 摘要已预填 | ~1 min |
 | 收尾 | `set_warns` 之后 `iterate.py --fast` 按红项改；最后 `finish.py` 一条命令（回写→重建→校验→编译） | 1–2 min |
@@ -115,7 +115,7 @@ browser_check → screen_preview 串成一条，失败即停。
 # 0:00  铺场（1 秒；纪要已抓过就省掉 --recap）
 python scripts/bootstrap.py --root . --recap "https://r.qq.com/wetype/voicerecorder?share_token=XXXX"
 
-# 0:01  读 .build/brief.md（60 行：每题有什么、每个图在哪个小节、还缺什么）
+# 0:01  brief 已经在 bootstrap 的输出里（每题有什么、每个图在哪个小节、还缺什么）
 
 # 1:00  搬图：照着 brief 的「所在小节」列写一张映射表，一条命令搬完
 python scripts/place_figures.py --root . \

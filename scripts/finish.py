@@ -76,7 +76,7 @@ def main():
         ('回写', [py, os.path.join(HERE, 'gen_typ_back.py'), '--root', root,
                 '--build-dir', a.build_dir, '--apply']),
         ('重建', [py, os.path.join(HERE, 'bootstrap.py'), '--root', root,
-                '--build-dir', a.build_dir, '--force']),
+                '--build-dir', a.build_dir, '--force', '--no-brief']),
         ('校验', [py, os.path.join(HERE, 'iterate.py'), '--root', root,
                 '--build-dir', a.build_dir] + ([] if a.full else ['--fast'])),
     ]

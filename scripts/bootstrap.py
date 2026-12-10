@@ -119,6 +119,8 @@ def main():
                     help='不自动搬图（默认按「纪要小节 → 题号」自动归位）')
     ap.add_argument('--no-prefill', action='store_true',
                     help='不把 typ 的正文预填进题卡（typ 里没有讲解时用）')
+    ap.add_argument('--no-brief', action='store_true',
+                    help='不把 .build/brief.md 打到输出里（finish/重建时用）')
     a = ap.parse_args()
 
     root = os.path.abspath(a.root)
@@ -305,9 +307,16 @@ def main():
                   '（看一眼是不是「换了名字的同一件东西」，见 A16）'
                   % (len(r['unstyled']), ' '.join(r['unstyled'])))
     print('')
+    # 把 brief 直接打出来：它本来就要读，放在工具输出里能省掉一次「读文件」往返。
+    # 重建（finish）时用 --no-brief 关掉，免得刷屏。
+    brief_p = os.path.join(bdir, 'brief.md')
+    if not a.no_brief and os.path.exists(brief_p):
+        print('\n===== .build/brief.md =====')
+        print(open(brief_p, encoding='utf-8').read().rstrip())
+        print('===== brief 结束 =====')
+
     print('下一步：')
-    print('  1. 读 %s（每题：纪要原文 + 易错候选 + 图在哪个小节）'
-          % os.path.join(bdir, 'brief.md'))
+    print('  1. 上面的 brief 就是全部材料（每题：纪要原文 + 易错候选 + 图在哪个小节）')
     print('     正文草稿（typ 里没写思路的题）：%s'
           % os.path.join(bdir, 'typ-draft.typ'))
     print('  2. 一次写完整讲的易错点：set_warns.py --check → --stdin；'

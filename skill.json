@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.27",
+  "version": "2.9.28",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -87,6 +87,13 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.28",
+      "notes": [
+        "v15.28 bootstrap 默认把 .build/brief.md 打到输出里（首尾有分隔线），省掉「跑完再读一次文件」的一次工具往返；finish 的内部重建传 --no-brief 防刷屏；交互用户可 --no-brief 关闭",
+        "SKILL 的 10 分钟流程与「读材料」一行同步：brief 直接看 bootstrap 输出；bootstrap 的「下一步」第 1 条也改为「上面的 brief 就是全部材料」"
+      ]
+    },
     {
       "version": "2.9.27",
       "notes": [
