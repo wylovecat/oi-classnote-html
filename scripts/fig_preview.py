@@ -111,6 +111,9 @@ CHECK_JS = r"""
       const s = getComputedStyle(el);
       if (s.display === 'none' || s.display === 'inline' ||
           s.position === 'absolute') continue;
+      // SVG 内部是矢量坐标系，text 超出 viewBox 是图自己的设计问题；
+      // 可见性由浏览器层的「不越出图件」判据兜（v15.25，overflow:visible）。
+      if (el.closest('svg')) continue;
       const p = el.parentElement;
       if (!p || p === f) continue;
       const b = el.getBoundingClientRect(), pb = p.getBoundingClientRect();

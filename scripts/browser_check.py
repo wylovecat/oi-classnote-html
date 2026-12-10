@@ -149,21 +149,28 @@ def geometry(page, label):
         check(all(w > 0 and h > 0 for w, h in imgs),
               '板书图全部解码（naturalWidth > 0）', str(imgs))
 
+    # 判据的参照物是**图件卡片**，不是 svg 自己的 viewBox（v15.25）：
+    # 纪要的图按它自己的字体排，换成成品的字体栈后可能宽出几像素；`svg` 默认
+    # `overflow:hidden` 会把那几个像素裁掉（真实讲次：转移式末尾的 `])` 没了）。
+    # figure.css 已把 svg 设为 overflow:visible，卡片内边距能吸收这点溢出；
+    # 真的伸到卡片外，才说明这张图排不下。
     bad = page.evaluate('''() => {
       const out = [];
-      document.querySelectorAll('figure.dv svg').forEach((svg, k) => {
-        const sr = svg.getBoundingClientRect();
-        if (!sr.width) return;
+      document.querySelectorAll('figure.dv').forEach((fig, k) => {
+        const fr = fig.getBoundingClientRect();
+        if (!fr.width) return;
+        const svg = fig.querySelector('svg');
+        if (!svg) return;
         [...svg.querySelectorAll('text')].forEach(t => {
           const r = t.getBoundingClientRect();
           if (!r.width) return;
-          if (r.left < sr.left - .5 || r.right > sr.right + .5)
+          if (r.left < fr.left - .5 || r.right > fr.right + .5)
             out.push([k, t.textContent.trim().slice(0, 16)]);
         });
       });
       return out;
     }''')
-    check(not bad, 'SVG 文字不越出图框', str(bad[:5]))
+    check(not bad, 'SVG 文字不越出图件', str(bad[:5]))
 
     wide = page.evaluate('''() => {
       const scrollable = e => {

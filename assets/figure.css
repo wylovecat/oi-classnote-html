@@ -93,6 +93,14 @@ figure.dv .codehead{font-family:var(--mono);font-size:11.6px;font-weight:700;let
   color:var(--accent-deep);background:var(--accent-soft);border:1px solid var(--line);
   border-bottom:0;border-radius:6px 6px 0 0;padding:5px 12px}
 
+/* ---------- SVG 默认会裁掉 viewBox 之外的内容（v15.25）----------
+   纪要里的图是按它自己的字体排的；换成成品的字体栈后，同一行字可能宽出几个像素，
+   被 `<svg>` 的默认 `overflow:hidden` 裁掉末尾（真实讲次：算法六第 12 讲
+   `strategy-game-constraint` 的转移式末尾 `])` 就没了）。
+   图件卡片本身有内边距，几个像素的溢出落在 padding 里完全看不出；
+   浏览器层改为按**图件卡片**判越界，真的伸到卡片外才会红。 */
+figure.dv svg{overflow:visible}
+
 /* ---------- base.css 的 `code` chip 会漏进图件的深色代码块（v8 实测）----------
    base.css 里 `code{background:var(--accent-soft);padding:1px 5px;border-radius:5px}`，
    那是给正文行内代码用的「浅底小胶囊」。但 `<code>` 是 **inline** 元素，
