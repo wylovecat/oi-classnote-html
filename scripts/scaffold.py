@@ -704,8 +704,14 @@ def main():
 '''
     # 页脚的教师 / 日期直接取 typ 的 `author:` / `date:`（v14：能推的不留 TODO）
     def _typ_field(name):
-        m = re.search(r'%s:\s*"([^"]*)"' % name, read(typ_path))
-        return m.group(1).strip() if m else ''
+        # 取**第一个非空**的值（v15.4）：typ 里常有 `#let conf(author: "", …)`
+        # 这种空默认值写在前面，`re.search` 会先命中它，页脚于是变成
+        # 「TODO 教师 · TODO 年月」，而 verify 的字面 TODO 判据会红在交付前一步。
+        vals = re.findall(r'%s:\s*"([^"]*)"' % name, read(typ_path))
+        for v in vals:
+            if v.strip():
+                return v.strip()
+        return ''
     _who = ' · '.join(x for x in (_typ_field('author'), _typ_field('date')) if x) \
         or 'TODO 教师 · TODO 年月'
 

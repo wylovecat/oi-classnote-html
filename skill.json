@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.3",
+  "version": "2.9.4",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -25,6 +25,7 @@
       "references/pitfalls.md"
     ],
     "scripts": [
+      "scripts/rehearse.py",
       "scripts/_console.py",
       "scripts/qq_recap.py",
       "scripts/qq_recap_md.py",
@@ -79,6 +80,18 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.4",
+      "notes": [
+        "v15.4 目标：给「提速」装一条可重复的跑道。v15.3 的结论是「先量」，但每轮改完只能等下一次真跑一讲，中间没有可重复路径",
+        "新增 bench/lecture/：从零写的合成讲次夹具（2 题 / 2 个 figure / 1 个交互 Demo / 3 张板书图 / 2 份题面卡），写法照真实 typ：`=== 关键思路`、整段讲解写在 `#tip[…]`、`#warn[…]`、`// >>> oiAssist:note:code:A1234` 标记；含可编译的最小 classnote 替身（#let conf），`typst compile` 能过",
+        "新增 scripts/rehearse.py：复制夹具到临时目录 → bootstrap（铺场）→ 代填「易错点」（固定文案，模拟人写 2~4 条）→ iterate --fast/--full → 打印「预填字数 / 预填卡数 / 图件 / 板书图 / TODO / 耗时」并对照顶部阈值判红。--keep 保留临时目录，--full 加浏览器层与联系图",
+        "实测（合成讲次）：铺场 0.46 s、预填 2 张卡 / 477 字、图件 2、板书 3、TODO 1；收尾 0.52 s（--fast）/ 2.4 s（--full）；冷启动到全绿 1.0 s / 2.9 s",
+        "复演第一次跑就红了一个真缺陷：scaffold._typ_field 用 re.search 取第一个 `author: \"…\"`，而 typ 里若有 `#let conf(author: \"\", …)` 这样的空默认值写在前面，页脚变成「TODO 教师 · TODO 年月」、verify 在最后一步红。改成取第一个非空值（C31）",
+        "阈值策略写进 bench/README.md：预填字数 400 / 卡数 2 / 图件 2 / 板书 3 / 代填后 TODO 0；改小要有理由——否则 C28 那类「预填静默变 0」会重新长出来",
+        "README / SKILL.md 补「复演」用法；pitfalls 新增 C31、D27 与两条交付清单；新增 bench/README.md"
+      ]
+    },
     {
       "version": "2.9.3",
       "notes": [

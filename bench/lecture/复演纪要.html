@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>复演纪要 · 区间问题</title>
+<style>
+:root{--blue:#5150cf;--muted:#5c6377;--warn:#c0392b}
+figure.dv{background:#f7f8fc;border:1px solid #dfe3ee;border-radius:10px;padding:12px;margin:14px 0}
+figure.dv figcaption{font-size:13px;color:var(--muted);margin-top:8px}
+.demo-shell{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.demo-shell button,.cbtn{border:1px solid var(--blue);background:#fff;color:var(--blue);border-radius:8px;padding:6px 10px}
+.bits{font-family:monospace;letter-spacing:2px}
+</style></head>
+<body><article class="page">
+
+<div class="part-head"><b>Part 1</b><span>区间问题</span></div>
+
+<h2>1.1 两数之和：前缀和 + 二分</h2>
+<p>先看求和这一类。最朴素的做法是枚举左右端点，再写一个循环把区间里的数加起来，复杂度是 n 的三次方。</p>
+<p>用前缀和可以把「区间求和」变成两个数相减，这一步是 O(1) 的；剩下的问题是枚举左右端点，还是 n 的平方。</p>
+<p>注意这里的序列是非负的，所以前缀和是单调不减的。单调就有二分的空间：固定右端点，左端点可以二分找边界。</p>
+<p>这里容易错的地方是二分的方向：我们要找的是最后一个满足条件的左端点，不是第一个不满足的，边界写反了答案会少一半。</p>
+
+<figure class="dv" data-visual-id="demo-prefix" data-visual-title="前缀和二分演示" data-visual-type="交互" data-visual-relation="固定右端点后，左端点在前缀和上二分，绿块是满足条件的区间">
+  <div class="demo-shell">
+    <span class="bits" data-out>pre = 0 2 5 9 14</span>
+    <button class="cbtn" data-step>二分一步</button>
+  </div>
+  <figcaption>点一步看二分区间怎么收缩</figcaption>
+</figure>
+
+<h2>1.2 区间最大值：ST 表</h2>
+<p>最值不能靠相减得到，这是它和求和最本质的区别：前缀最大值的差没有意义。</p>
+<p>于是换成倍增：st[i][j] 表示从 i 开始、长度 2^j 的区间最大值，长度翻倍时由两个一半的块合并而来。</p>
+<p>查询的时候取 k 等于区间长度的 log，用左右两个长度 2^k 的块拼起来；两块可以重叠，重叠不影响最大值。</p>
+<p>注意 k 的计算，长度是 r 减 l 加一，少加一会越界；另外数组要开到 n log n，开小了会 RE 但本地小数据看不出来。</p>
+
+<figure class="dv" data-visual-id="board-st" data-visual-title="ST 表的两块覆盖" data-visual-type="图解" data-visual-relation="两个长度 2^k 的块盖住整个区间，允许重叠">
+  <svg viewBox="0 0 240 60" width="240" height="60" role="img">
+    <rect x="4" y="16" width="232" height="24" fill="#eef0f8" stroke="#cdd2e0"/>
+    <rect x="20" y="12" width="96" height="32" fill="#5150cf" opacity="0.18" stroke="#5150cf"/>
+    <rect x="124" y="12" width="96" height="32" fill="#b7791f" opacity="0.18" stroke="#b7791f"/>
+    <text x="40" y="34" font-size="11" fill="#3a3f52">2^k</text>
+    <text x="160" y="34" font-size="11" fill="#3a3f52">2^k</text>
+  </svg>
+</figure>
+
+<script>
+(function(){
+  var fig = document.getElementById('demo-prefix');
+  var btn = fig.querySelector('[data-step]');
+  var out = fig.querySelector('[data-out]');
+  var steps = ['pre = 0 2 5 9 14', 'l=1 r=4', 'l=3 r=4', 'l=4 r=4 ✓'];
+  var i = 0;
+  btn.addEventListener('click', function(){ i = (i + 1) % steps.length; out.textContent = steps[i]; });
+})();
+</script>
+</article></body></html>

@@ -61,6 +61,8 @@ python scripts/typ_skeleton.py 课堂笔记.typ
 #     （挖坑成本最低的一步——骨架读错，后面全错）
 python scripts/selftest.py --root ../..        # 全部课次，约 8 s
 python scripts/selftest.py --root ../.. --selfcheck   # 反向测试它自己
+python scripts/selftest.py --prefill                  # 预填解析的九条回归用例，0.1 s
+python scripts/rehearse.py                            # 合成讲次复演：铺场→写到→全绿，约 1 s
 
 # 4. 机械部分全部生成，人只写讲解
 python scripts/extract_figures.py ".recap/<纪要>.html" -o .build/svg   # figure + 补 id + 修 viewBox
@@ -91,7 +93,7 @@ oi-classnote-html/
 ├── SKILL.md                          主流程（9 步 + 四条硬约束）
 ├── README.md                         怎么用（本文件）
 ├── CHANGELOG.md                      迭代历史：每轮修掉哪些静默缺陷、判据怎么加、实测账
-├── skill.json                        元数据（v2.9.3）
+├── skill.json                        元数据（v2.9.4）
 ├── references/
 │   ├── typst-notes-format.md         typ 语法、oiAssist 标记块、classnote 版式
 │   ├── html-structure.md             DOM 约定、组件清单、校验判据
@@ -113,6 +115,7 @@ oi-classnote-html/
 │   ├── extract_figures.py            ★ 纪要 figure → svg，补 id / 去角标 / 对账
 │   ├── jsrefs.py                     ★ 抽「脚本引用了哪些 DOM id」的唯一实现
 │   ├── selftest.py                   ★ 跨讲次自检：typ 骨架 + 历史产物；`--prefill` 跑解析回归用例
+│   ├── rehearse.py                   ★ 合成讲次复演：铺场→代填易错点→全绿，打印预填/耗时账
 │   ├── build.py                      配置驱动组装；漏图 exit(1)
 │   ├── cpp_highlight.py              C++ 着色，复刻 typst 配色
 │   ├── iterate.py                    ★ 一条命令：build→verify→browser→联系图（--pdf 才导 PDF）
@@ -127,6 +130,9 @@ oi-classnote-html/
 │   ├── screen_preview.py             ★ 默认渲染检查：全页截图 → 联系图，不出 PDF
 │   ├── verify.py                     五组静态校验（期望值从 typ 推导）
 │   └── regress.py                    ★ 反向测试矩阵：确认 verify 真的会红（9 格）
+├── bench/
+│   ├── README.md                     复演夹具说明与阈值策略
+│   └── lecture/                      合成讲次（typ + 纪要 + 题面 + 板书图）
 └── assets/
     ├── base.css                      基础样式（含 --mono/--line 等别名）
     ├── extra.css                     TOC / 代码块 / 折叠 / 卡片组 / 移动端
