@@ -94,7 +94,7 @@ oi-classnote-html/
 ├── SKILL.md                          主流程（9 步 + 四条硬约束）
 ├── README.md                         怎么用（本文件）
 ├── CHANGELOG.md                      迭代历史：每轮修掉哪些静默缺陷、判据怎么加、实测账
-├── skill.json                        元数据（v2.9.11）
+├── skill.json                        元数据（v2.9.12）
 ├── references/
 │   ├── typst-notes-format.md         typ 语法、oiAssist 标记块、classnote 版式
 │   ├── html-structure.md             DOM 约定、组件清单、校验判据
@@ -117,6 +117,7 @@ oi-classnote-html/
 │   ├── jsrefs.py                     ★ 抽「脚本引用了哪些 DOM id」的唯一实现
 │   ├── selftest.py                   ★ 跨讲次自检：typ 骨架 + 历史产物；`--prefill` 跑解析回归用例
 │   ├── rehearse.py                   ★ 合成讲次复演：铺场→代填易错点→回写→重建，打印预填/耗时账
+│   ├── gen_typ_draft.py              ★ v15.2：brief → typ 正文草稿；v15.12 起 `--apply` 直接插入
 │   ├── gen_typ_back.py               ★ v15.6：页面里的易错点 → typ 的 #warn（备份 + 跳过已有）
 │   ├── set_warns.py                  ★ v15.8：一份 Markdown 一次写完整讲的易错点（--check 看状态）
 │   ├── finish.py                     ★ v15.9：收尾一条命令（构建→回写→重建→校验→编译）

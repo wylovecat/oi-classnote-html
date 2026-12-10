@@ -1915,7 +1915,7 @@ for ch in pdf.pages[0].chars:
 - `scripts/doctor.py` — **依赖体检 + 一键装齐**（v15）：pillow / bs4 / lxml / playwright / chromium / pymupdf / typst；`--fix` 建专用 venv，`--use` 指向现成解释器
 - `scripts/_deps.py` — **缺依赖时的透明升级**（v15）：`ensure()` 能 `execv` 到 doctor 记下的解释器，切不过去就打印一条可粘的修法（比裸 traceback 有用）
 - `scripts/fig_preview.py` — **图件联系图**（v15）：所有 `figure.dv` 各自截图拼成一张 + 逐图几何告警（尺寸 0 / 横向溢出 / 裸元素过多 / 空图）；`iterate.py` 默认跑
-- `scripts/gen_typ_draft.py` — **typ 正文草稿**（v15.2）：把 brief 里按题归好的纪要原文转成 `=== 思路分析` 草稿（`.build/typ-draft.typ`），跳过已有正文的题，转义 Typst 特殊字符；`bootstrap` 自动生成
+- `scripts/gen_typ_draft.py` — **typ 正文草稿**（v15.2）：把 brief 里按题归好的纪要原文转成 `=== 思路分析` 草稿（`.build/typ-draft.typ`），跳过已有正文的题，转义 Typst 特殊字符；`bootstrap` 自动生成。v15.12 起草稿里**不再带 `== A1234` 题号标题**（整块粘贴会产生重复题号），`--apply` 可直接插到每题第一个 `===` 之前（原文件先备份）
 - `scripts/gen_plan.py` — **段落计划**：typ 骨架 + 纪要标题树 + 题面卡一次对齐，出 `.build/plan.md`
 - `scripts/gen_demos.py` — **生成 `demos.py` 骨架**：每个交互 figure 四条机械判据 + TODO 桩
 - `scripts/regress.py` — **反向测试矩阵**：坏文件变红 / 双星只提醒 / 好文件判绿，三档都要对上（每改一条判据，都要有它自己那一格）

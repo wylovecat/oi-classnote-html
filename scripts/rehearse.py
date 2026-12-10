@@ -239,6 +239,43 @@ def main():
         if not a.keep:
             shutil.rmtree(vroot, ignore_errors=True)
 
+    # 变体二：老师只导出了题目与代码（没有「思路」小节）——走 typ 草稿路径：
+    # gen_typ_draft --apply 插进 typ → 从 typ 重建 → 题卡有正文。这是 v15.2 的核心场景。
+    draft_ok = None
+    if a.variants:
+        droot = tempfile.mkdtemp(prefix='rehearse_draft_')
+        dlesson = os.path.join(droot, '01')
+        shutil.copytree(FIXTURE, dlesson)
+        typ_p = os.path.join(dlesson, '课堂笔记.typ')
+        typ_txt = open(typ_p, encoding='utf-8').read()
+        i = typ_txt.index('=== 关键思路', typ_txt.index('== A0002'))
+        j = typ_txt.index('=== ', i + 3)
+        typ_txt = typ_txt[:i] + typ_txt[j:]
+        open(typ_p, 'w', encoding='utf-8').write(typ_txt)
+        os.makedirs(os.path.join(dlesson, '.recap'), exist_ok=True)
+        shutil.copy(os.path.join(FIXTURE, '复演纪要.html'),
+                    os.path.join(dlesson, '.recap', 'recap.html'))
+        rc_d1, out_d1, _ = run([py, os.path.join(HERE, 'bootstrap.py'),
+                                '--root', '.'], dlesson)
+        rc_d2, out_d2, _ = run([py, os.path.join(HERE, 'gen_typ_draft.py'),
+                                '--root', '.', '--apply'], dlesson)
+        rc_d3, out_d3, _ = run([py, os.path.join(HERE, 'bootstrap.py'),
+                                '--root', '.', '--force'], dlesson)
+        md_d = '\n'.join('## %s\n%s' % (q, t) for q, t in FILL_WARNS.items())
+        rc_d4, _o, _ = run([py, os.path.join(HERE, 'set_warns.py'),
+                            '--root', '.', '--stdin'], dlesson, stdin_text=md_d)
+        rc_d5, out_d5, dt_d = run([py, os.path.join(HERE, 'iterate.py'),
+                                   '--root', '.', '--fast'], dlesson)
+        draft_ok = (rc_d1 == 0 and rc_d2 == 0 and '已插进 typ 1 题' in out_d2
+                    and rc_d3 == 0 and rc_d4 == 0 and rc_d5 == 0
+                    and '未通过' not in out_d5)
+        print('  空骨架题    %5.2f s   %s' % (dt_d, '✓ 草稿插进 typ 后全绿'
+                                              if draft_ok else '✗ 见下'))
+        if not draft_ok:
+            print('\n'.join((out_d1 + out_d2 + out_d5).splitlines()[-12:]))
+        if not a.keep:
+            shutil.rmtree(droot, ignore_errors=True)
+
     checks = [
         ('预填字数 ≥ %d' % PREFILL_MIN_CHARS, pre_chars >= PREFILL_MIN_CHARS,
          '%d 字' % pre_chars),
@@ -266,6 +303,8 @@ def main():
          '' if pdf_ok is not None else '（未要求，跳过）'),
         ('无图纪要也能跑通', figless_ok if figless_ok is not None else True,
          '' if figless_ok is not None else '（未要求，跳过）'),
+        ('空骨架题走草稿路径', draft_ok if draft_ok is not None else True,
+         '' if draft_ok is not None else '（未要求，跳过）'),
         ('有产物 HTML', bool(htmls), '%.0f KB' % size),
     ]
     bad = [name for name, passed, _d in checks if not passed]

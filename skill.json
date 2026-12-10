@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.11",
+  "version": "2.9.12",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -83,6 +83,17 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.12",
+      "notes": [
+        "v15.12 修 typ 草稿的粘贴陷阱：产物原来带 `== A0002 区间最大值` 标题，整块复制贴到已有题目下会产生重复题号（typst 排两遍、verify 题号序列变长、selftest 报两题代码相同）",
+        "草稿里不再出现 `== A1234` 标题，改成注释 `// ===== A0002 区间最大值 =====`；粘贴段从 `=== 思路分析` 开始，整块复制也不会多出题号标题（C37）",
+        "gen_typ_draft 新增 --apply：把草稿插到该题第一个 `===` 之前（思路排在最前），原文件备份到 .build/typ-backup/课堂笔记.<时分秒>.typ；已有思路小节的题跳过，重复执行幂等；--dry-run 只报告",
+        "插入的草稿首行留 `// 草稿：…改完删掉本行` 注释——parse_lesson 跳过 `//`，不会出现在页面上，但 typ 里能看出是草稿",
+        "rehearse --variants 增加第三个变体「空骨架题」：删掉 A0002 的关键思路 → gen_typ_draft --apply → bootstrap --force → set_warns → iterate --fast，断言全绿（这是 v15.2 的核心场景，之前没进复演）",
+        "pitfalls 新增 C37 与一条清单；SKILL 脚本说明同步"
+      ]
+    },
     {
       "version": "2.9.11",
       "notes": [

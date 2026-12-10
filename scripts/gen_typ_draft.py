@@ -18,7 +18,8 @@ brief 里已经按题归好了（`gen_brief` 从纪要摘的段落）。敲的�
 把 b 写成二进制 …
 ```
 
-把它贴进 `课堂笔记.typ` 的对应题号下面，再按课堂语气改。**不自动写进 typ**——
+把它贴进 `课堂笔记.typ` 的对应题号下面，再按课堂语气改；或者 `--apply`
+自动插到每题第一个 `===` 之前（原文件先备份）。**默认不写进 typ**——
 草稿是「让人少打字」，不是「替人决定正文」。
 
 ## 转换不做的事
@@ -32,7 +33,9 @@ import html as htmlmod
 import io
 import os
 import re
+import shutil
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -141,12 +144,47 @@ def plain_to_typ(text):
     return '\n\n'.join(out)
 
 
+def _insert_draft(typ_text, qid, body):
+    """把 `=== 思路分析` 草稿插到该题**第一个 `===` 之前**。
+
+    选这个位置的理由：思路通常就该排在这题的板书分析 / 代码实现前面。
+    题号找不到、或这一题已经有 `=== 思路分析`，返回 (原文本, False)。
+    """
+    lines = typ_text.split('\n')
+    start = None
+    for i, ln in enumerate(lines):
+        if re.match(r'^==\s+%s\b' % re.escape(qid), ln):
+            start = i
+            break
+    if start is None:
+        return typ_text, False
+    ins = len(lines)
+    for i in range(start + 1, len(lines)):
+        if re.match(r'^=\s|^==\s', lines[i]):
+            ins = i
+            break
+        if re.match(r'^===\s', lines[i]):
+            if '思路' in lines[i]:
+                return typ_text, False      # 已经有思路小节，别插第二份
+            ins = i
+            break
+    # 留一行 typst 注释当提醒：parse_lesson 会跳过 `//`（v15.3），所以它不会
+    # 出现在页面上，但人在 typ 里能看见「这还是草稿」。
+    block = ['=== 思路分析', '',
+             '// 草稿：由 gen_typ_draft.py 从纪要转来，按课堂语气改（改完删掉本行）', '',
+             body.rstrip(), '']
+    return '\n'.join(lines[:ins] + [''] + block + lines[ins:]), True
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default='.')
     ap.add_argument('--build-dir', default='.build')
     ap.add_argument('--out', default=None, help='默认 <build-dir>/typ-draft.typ')
     ap.add_argument('--budget', type=int, default=1600, help='每题最多多少字（默认 1600）')
+    ap.add_argument('--apply', action='store_true',
+                    help='把草稿插进 课堂笔记.typ（每题第一个 `===` 之前；原文件先备份）')
+    ap.add_argument('--dry-run', action='store_true', help='配合 --apply：只报告会改哪几题')
     a = ap.parse_args()
 
     root = os.path.abspath(a.root)
@@ -175,14 +213,17 @@ def main():
          '//       再按课堂语气改（删掉唠嗑、补上你自己讲的那几句、加 #tip / #warn）。',
          '// 已经写过 思路分析 的题不会出现在这里。', '']
     stats = []
+    apply_items = []          # (qid, name, 草稿正文, 字数)——只有字数 > 0 的才会被 --apply
     for q, name, _sec in info['questions']:
         if (pre.get(q) or {}).get('body'):
             stats.append((q, 0, '已有思路分析，跳过'))
+            apply_items.append((q, name, '', 0))
             continue
         chunks = by_q.get(q, [])
         if not chunks:
             stats.append((q, 0, '纪要里没有能对上的小节'))
-            L.append('== %s %s' % (q, name))
+            apply_items.append((q, name, '', 0))
+            L.append('// ===== %s %s =====' % (q, name))
             L.append('')
             L.append('=== 思路分析')
             L.append('')
@@ -198,7 +239,7 @@ def main():
         text = '\n\n'.join(body)
         if len(text) > a.budget:
             text = text[:a.budget].rstrip() + ' …（截断，看 brief 补全）'
-        L.append('== %s %s' % (q, name))
+        L.append('// ===== %s %s =====' % (q, name))
         L.append('')
         L.append('=== 思路分析')
         L.append('')
@@ -208,11 +249,36 @@ def main():
         L.append(text)
         L.append('')
         stats.append((q, len(text), '草稿'))
+        apply_items.append((q, name, text, len(text)))
 
     out = a.out or os.path.join(bdir, 'typ-draft.typ')
     os.makedirs(os.path.dirname(os.path.abspath(out)) or '.', exist_ok=True)
     io.open(out, 'w', encoding='utf-8', newline='\n').write('\n'.join(L) + '\n')
     print('草稿：%s' % out)
+
+    if a.apply:
+        # 只 apply 有正文的题；`already`/`no-chunk` 的不动（后者连草稿都没有）
+        blocks = [(q, nm, body) for (q, nm, body, n) in apply_items if n]
+        if a.dry_run:
+            print('会插入 %d 题（--dry-run 不写盘）：%s'
+                  % (len(blocks), ' '.join(q for q, _n, _b in blocks)))
+        else:
+            new = typ
+            done = []
+            for q, _nm, body in blocks:
+                new, ok = _insert_draft(new, q, body)
+                if ok:
+                    done.append(q)
+            if done:
+                bak_dir = os.path.join(bdir, 'typ-backup')
+                os.makedirs(bak_dir, exist_ok=True)
+                stamp = time.strftime('%H%M%S')
+                shutil.copy2(typ_path, os.path.join(bak_dir, '课堂笔记.%s.typ' % stamp))
+                io.open(typ_path, 'w', encoding='utf-8', newline='\n').write(new)
+                print('已插进 typ %d 题：%s（备份 .build/typ-backup/课堂笔记.%s.typ）'
+                      % (len(done), ' '.join(done), stamp))
+            else:
+                print('! 没有插入任何题（每题都已经有 `===` 或找不到题号）')
     for q, n, why in stats:
         print('  %-7s %5s  %s' % (q, (('%d 字' % n) if n else '—'), why))
     total = sum(n for _q, n, _w in stats)
