@@ -241,6 +241,9 @@ def main():
     # 7) brief
     run('brief', [os.path.join(HERE, 'gen_brief.py'), '--root', root,
                   '--build-dir', a.build_dir], root)
+    # 7b) typ 正文草稿（v15.2）：纪要原文按题转成 typ 段落，人只改语气
+    run('typ-draft', [os.path.join(HERE, 'gen_typ_draft.py'), '--root', root,
+                      '--build-dir', a.build_dir], root, allow_fail=True)
 
     # ---- 现在还剩什么 ----
     todos = parts_flags = 0
@@ -283,7 +286,10 @@ def main():
                   % (len(r['unstyled']), ' '.join(r['unstyled'])))
     print('')
     print('下一步：')
-    print('  1. 读 %s（60 行，取代三份长材料）' % os.path.join(bdir, 'brief.md'))
+    print('  1. 读 %s（取代三份长材料；每题都带着纪要原文）'
+          % os.path.join(bdir, 'brief.md'))
+    print('     typ 正文草稿：%s（贴进 课堂笔记.typ 再改语气）'
+          % os.path.join(bdir, 'typ-draft.typ'))
     print('  2. 按 brief 的「动笔顺序」写，每改一轮：iterate.py --fast（约 1s）')
     print('  3. 收尾：iterate.py（含浏览器层 + 联系图）→ typst compile')
     return 0

@@ -423,6 +423,28 @@ v15 之后第一次从零做一讲（5 题 / 7 图件 / 4 个可交互件）：`
 
 ---
 
+### v15.2：把「敲正文」换成「改正文」
+
+v15.1 一讲 25 分钟里，**15 分钟在往 typ 里敲正文**、4 分钟在「找不到某两题的纪要原文 →
+回读 9 KB 纪要」、10 分钟在「图件挤成一团：量 → 改 CSS → 再量 → 截图」。这轮三件一起处理：
+
+| 原来 | 现在 | 实测 |
+| --- | --- | --- |
+| 按 brief 手敲 5 题正文 | `gen_typ_draft.py` 出 typ 草稿（纪要原文转的），人只改语气 | 本讲 3702 字草稿，贴进 typ `typst compile` 一次通过 |
+| brief 里 2/5 题「没有能对上的小节」 | 认纪要的 `part-head` 为 h1 + 层级栈 + 规范化包含匹配 | **12 讲「缺正文 0 处」** |
+| 图件排版靠肉眼量 | `fig_preview` 四条几何判据（越界 / 压出父盒子 / 字叠字 / 图内横向滚动区） | 反向测试：去掉本讲 3 条修正 → 报「8 越界 / 3 压出 / 148px 滚动」 |
+
+**纪要的分节比 `h2` 高一层**：`<div class="part-head"><b>Part 2</b><span>快速幂</span></div>`。
+只认 `h2/h3` 时 14 个节全是兄弟，「ST 表（稀疏表）」那 4 节只能靠正文词汇去猜，
+于是「区间最值」一词把三节全拉给了 A0669（C27）。修法三件：认 `part-head` 为 h1、
+`assign_sections` 改层级栈、匹配加「规范化后互相包含」（`ST 表（稀疏表）` ↔ `ST表1`）。
+
+**草稿的两条纪律**（D25）：不自动写进 `课堂笔记.typ`（草稿是让人少打字，不替人决定正文）；
+`_inline()` 必须转义 `<` `>` `#` `@`——Typst 里 `<x>` 是 label，纪要有 `i<m` 这种写法，
+不转义直接编译失败（与 D24 同一个坑）。
+
+---
+
 ## 迭代节奏：机器很快，慢在轮数
 
 先把账算清（算法六第 12 讲实测，v5 优化前）：
@@ -1797,6 +1819,7 @@ for ch in pdf.pages[0].chars:
 - `scripts/doctor.py` — **依赖体检 + 一键装齐**（v15）：pillow / bs4 / lxml / playwright / chromium / pymupdf / typst；`--fix` 建专用 venv，`--use` 指向现成解释器
 - `scripts/_deps.py` — **缺依赖时的透明升级**（v15）：`ensure()` 能 `execv` 到 doctor 记下的解释器，切不过去就打印一条可粘的修法（比裸 traceback 有用）
 - `scripts/fig_preview.py` — **图件联系图**（v15）：所有 `figure.dv` 各自截图拼成一张 + 逐图几何告警（尺寸 0 / 横向溢出 / 裸元素过多 / 空图）；`iterate.py` 默认跑
+- `scripts/gen_typ_draft.py` — **typ 正文草稿**（v15.2）：把 brief 里按题归好的纪要原文转成 `=== 思路分析` 草稿（`.build/typ-draft.typ`），跳过已有正文的题，转义 Typst 特殊字符；`bootstrap` 自动生成
 - `scripts/gen_plan.py` — **段落计划**：typ 骨架 + 纪要标题树 + 题面卡一次对齐，出 `.build/plan.md`
 - `scripts/gen_demos.py` — **生成 `demos.py` 骨架**：每个交互 figure 四条机械判据 + TODO 桩
 - `scripts/regress.py` — **反向测试矩阵**：坏文件变红 / 双星只提醒 / 好文件判绿，三档都要对上（每改一条判据，都要有它自己那一格）

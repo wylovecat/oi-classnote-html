@@ -108,12 +108,27 @@ def recap_sections(recap_html):
     """
     out = []
     cur = None
-    for chunk in re.split(r'(<h[23][^>]*>.*?</h[23]>)', recap_html or '', flags=re.S):
-        m = re.match(r'<h([23])[^>]*>(.*?)</h\1>', chunk, re.S)
+    # 纪要的「Part 1 / Part 2 …」是 `<div class="part-head"><b>Part 2</b><span>快速幂</span></div>`，
+    # **比 h2 高一层**。只认 h2/h3 时整份纪要的层级是平的，于是「ST 表（稀疏表）」
+    # 这一组（长度维 / 工作台 / 模板实现要点）没法整组归到 ST 表那道题上，
+    # 只能靠正文里的词去猜——而「区间最值」这种词会把整整三节拉到 A0669 去（v15.2 实测）。
+    pat = re.compile(r'(<div[^>]*class="[^"]*part-head[^"]*"[^>]*>.*?</div>'
+                     r'|<h[123][^>]*>.*?</h[123]>)', re.S)
+    for chunk in pat.split(recap_html or ''):
+        mp = re.match(r'<div[^>]*class="[^"]*part-head[^"]*"[^>]*>(.*?)</div>',
+                      chunk, re.S)
+        if mp:
+            title = re.sub(r'<[^>]+>', ' ', mp.group(1))
+            title = re.sub(r'\s+', ' ', title).strip()
+            title = re.sub(r'^Part\s*\d+\s*', '', title).strip()   # 去掉「Part 2」前缀
+            cur = {'level': 'h1', 'title': title, 'text': '', 'raw': ''}
+            out.append(cur)
+            continue
+        m = re.match(r'<h([123])[^>]*>(.*?)</h\1>', chunk, re.S)
         if m:
             cur = {'level': 'h' + m.group(1),
                    'title': re.sub(r'<[^>]+>', '', m.group(2)).strip(),
-                   'text': ''}
+                   'text': '', 'raw': ''}
             out.append(cur)
             continue
         if cur is None:
@@ -128,32 +143,90 @@ def recap_sections(recap_html):
         txt = re.sub(r'\n\s*\n+', '\n', txt).strip()
         if txt:
             cur['text'] = (cur['text'] + '\n' + txt).strip()
+        # 原始 HTML 另存一份：纯文本给 brief（给人读），HTML 给 typ 草稿
+        # （那里要把 <code> 转成反引号、<b> 转成单星，纯文本已经丢了这两样）。
+        if cur is not None:
+            cur['raw'] = (cur.get('raw', '') + chunk).strip()
     return out
 
 
-def assign_sections(sections, questions):
-    """节 → 题：自己的标题匹配得上就归自己；H3 匹配不上就随 H2。
+def norm_q(s):
+    """题名 / 小节标题的规范化——匹配只用它，显示仍用原文。
 
-    H2 常是「PART 1 作业讲评 · 斐波那契公约数」这种**带题名的大节**，
-    而它下面的 H3（「1.1题意与取模陷阱」）一个题名都没有——所以 H3 要继承 H2。
-    反过来，H2 是「容斥应用 · 两道课堂练习」时它自己匹配不上，
-    两个 H3（越狱 / GCD 与 LCM）各自匹配各自的题，互不干扰。
+    实测（周五/1720算法四/12）：题名是 `ST表1`，纪要小节叫 `ST 表工作台`。
+    只差一个空格和一个尾号，`gen_plan.overlap` 的二元组却几乎不中，
+    于是整节正文在 brief 里显示成「没有能对上的小节」，人只好回去读 9 KB 纪要。
     """
-    parent, psc = None, 0
+    t = re.sub(r'[\s（）()【】\[\]|/:：·、,，.。]+', '', s or '')
+    t = re.sub(r'[0-9０-９]+$', '', t)          # 题名尾部的序号（ST表1 → ST表）
+    return t.lower()
+
+
+LEVEL = {'h1': 1, 'h2': 2, 'h3': 3}
+
+
+def _title_score(title, questions):
+    """小节标题与题名的匹配分：二元组重叠 + 「规范化后互相包含」。
+
+    `ST 表（稀疏表）` 与题名 `ST表1` 在二元组上几乎不中，但规范化后
+    「st表稀疏表」包含「st表」——这一档补上，整组小节就能随 PART 归到那道题。
+    """
+    q, _n, sc = gen_plan.match_question(title, questions)
+    t = norm_q(title)
+    for qq, nm, _s in questions:
+        n = norm_q(nm)
+        if len(n) >= 2 and (n in t or (len(t) >= 2 and t in n)):
+            if sc + 1 > sc:
+                q, sc = qq, max(3, sc + 1)
+    return q, sc
+
+
+def assign_sections(sections, questions):
+    """节 → 题：有题名就归自己，没有就**随最近的上层**（PART 或 H2）。
+
+    层级是 h1（纪要的「Part 2 快速幂」）/ h2 / h3。纪要常见两种组织方式：
+      · 按题组织：「Part 4 三道练习」下面的 h2 各自带题名 → 各归各的；
+      · 按概念组织：「Part 3 ST 表（稀疏表）」下面 4 节全都不带题名 →
+        只要 PART 标题能对上题名，整组随它。
+    """
+    stack = []                      # [(层级, 题号)]
     for sec in sections:
-        q, _name, sc = gen_plan.match_question(sec['title'], questions)
-        if sec['level'] == 'h2':
-            parent, psc = (q, sc) if sc >= 2 else (None, 0)
-            sec['q'] = parent
+        lv = LEVEL.get(sec['level'], 9)
+        while stack and stack[-1][0] >= lv:
+            stack.pop()
+        parent = stack[-1][1] if stack else None
+        q, sc = _title_score(sec['title'], questions)
+        sec['q'] = q if sc >= 2 else parent
+        stack.append((lv, sec['q']))
+
+    # 第二轮：标题没中、也没有上层可随，就看**正文**里有没有题名。
+    qlist = [(q, norm_q(name)) for q, name, _s in questions]
+    for sec in sections:
+        if sec['q']:
             continue
-        # H3：自己的信号**强于** H2 才另立门户，否则随 H2。
-        # 这一条是实测出来的：「1.1题意与取模陷阱」这种标题里没有任何题名，
-        # 硬按 2 分阈值判会给它随便塞一个题号（本讲原先是 A2005），
-        # 于是它那一节正文从「作业讲评」里整段消失。
-        if sc >= 2 and sc > psc:
-            sec['q'] = q
-        else:
-            sec['q'] = parent
+        body = norm_q(sec.get('text', ''))
+        hits = [q for q, n in qlist if len(n) >= 2 and n in body]
+        if len(hits) == 1:
+            sec['q'] = hits[0]
+            sec['why'] = 'body'
+
+    # 第三轮：还没着落的题，**借相邻题的小节**（按 typ 题号顺序）。
+    # 典型：A0669「区间最值」的讲解就在上一题 A0689 那一节（「滑动窗口两题」）里，
+    # 两题的区间定义写在一起。借来后在 brief 里标「借自相邻题」，人自己删改。
+    order = [q for q, _n, _s in questions]
+    have = {}
+    for sec in sections:
+        if sec['q']:
+            have.setdefault(sec['q'], []).append(sec)
+    for i, q in enumerate(order):
+        if q in have:
+            continue
+        for cand in ([order[i - 1]] if i else []) + \
+                    ([order[i + 1]] if i + 1 < len(order) else []):
+            if cand in have:
+                for sec in have[cand]:
+                    sec.setdefault('borrow', []).append(q)
+                break
     return sections
 
 
@@ -379,6 +452,12 @@ def main():
             L.append('')
             chunks = [(sec['title'], sec['text']) for sec in by_q.get(q, [])]
             if not chunks:
+                # 兜底零：**借相邻题的小节**（标题和正文都没中时）
+                borrowed = [(sec['title'], sec['text']) for sec in secs_all
+                            if q in (sec.get('borrow') or []) and sec['text']]
+                if borrowed:
+                    chunks = borrowed
+            if not chunks:
                 # 兜底一：**图上真实的落位**（place_figures --auto 的结果）——
                 # 比名字匹配可靠，A2006 这种「小节标题里没有题名」的题靠它才捞得到。
                 titles = []
@@ -398,6 +477,9 @@ def main():
                 L.append('')
                 continue
             body = '\n\n'.join('**%s**\n%s' % c for c in chunks)
+            if any(q in (sec.get('borrow') or []) for sec in secs_all):
+                body = ('（下面是**相邻题**的小节。两题常在同一段里讲，'
+                        '按本题删掉不属于它的部分）\n\n' + body)
             if len(body) > a.prose_budget:
                 body = body[:a.prose_budget].rstrip() + ' …（截断）'
             L.append(body)
@@ -420,8 +502,8 @@ def main():
     L.append('| 分钟 | 做什么 |')
     L.append('| --- | --- |')
     L.append('| 0–1 | 读这一页；`iterate.py --fast` 确认骨架能构建 |')
-    L.append('| 1–6 | 按上面「纪要原文」写每题的 `=== 思路分析`（**改写语气**，不要照抄）；'
-             '骨架已预填 `scaffold` 能给的部分 |')
+    L.append('| 1–6 | `typ-draft.typ` 里已有每题的 `=== 思路分析` 草稿'
+             '（纪要原文转的），贴进 typ 后**改语气**、补 `#tip` / `#warn` |')
     L.append('| 6–7 | 首屏 sub、各 PART 副标题（`scaffold` 生成的是 TODO） |')
     L.append('| 7–8 | 题面卡的「任务」行（typ 里 `*目的*：…` 有就自动搬了，没有自己写） |')
     L.append('| 8–9 | `iterate.py`：build/verify/浏览器层/**图件与屏幕联系图**，按红项改 |')

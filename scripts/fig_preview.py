@@ -70,7 +70,9 @@ CHECK_JS = r"""
     let spill = 0;
     for (const el of f.querySelectorAll('*')) {
       const s = getComputedStyle(el);
-      if (s.display === 'none' || s.position === 'absolute') continue;
+      // inline 元素（sup / span / i）探出父盒子是排版常态，不算溢出。
+      if (s.display === 'none' || s.display === 'inline' ||
+          s.position === 'absolute') continue;
       const b = el.getBoundingClientRect();
       if (b.width < 2 || b.height < 2) continue;      // 空盒子 / SVG 文字不动
       if (b.right > r.right + 2 || b.left < r.left - 2 ||
@@ -91,6 +93,30 @@ CHECK_JS = r"""
         if (w > 3 && h > 3 && (w * h) > 0.4 * Math.min(A.width * A.height, B.width * B.height)) overlap++;
       }
     }
+    // ③ 子元素**溢出自己的父盒子**（父盒子裁不掉它时就会压到邻居上）。
+    //    典型：胶囊里「位=1 · 乘入」是 nowrap，比 52px 的格子还宽 → 压到右边一格。
+    let spillParent = 0;
+    for (const el of f.querySelectorAll('*')) {
+      const s = getComputedStyle(el);
+      if (s.display === 'none' || s.display === 'inline' ||
+          s.position === 'absolute') continue;
+      const p = el.parentElement;
+      if (!p || p === f) continue;
+      const b = el.getBoundingClientRect(), pb = p.getBoundingClientRect();
+      if (b.width < 2 || pb.width < 2) continue;
+      if (b.right > pb.right + 2 || b.left < pb.left - 2 ||
+          b.bottom > pb.bottom + 2 || b.top < pb.top - 2) spillParent++;
+    }
+    // ④ figure 内部自己的横向滚动区（内容比可视宽）。这类不算「越界」——
+    //    浏览器会给你一根滚动条——但在 612px 的正文栏里就是「链子被切掉」，
+    //    打印与窄屏更糟。本讲实测：8 个格子 + 7 个箭头 725px 挤进 586px。
+    let scrollers = 0, scrollOver = 0;
+    for (const el of f.querySelectorAll('*')) {
+      const s = getComputedStyle(el);
+      if (!/auto|scroll/.test(s.overflowX)) continue;
+      const ov = el.scrollWidth - el.clientWidth;
+      if (ov > 2) { scrollers++; scrollOver = Math.max(scrollOver, ov); }
+    }
     // （「裸元素」只统计、不告警：span / p / 布局容器本来就不带底色边框，
     //   按比例判红在 7 个 figure 里会响 5 个 —— 一条常响的警报等于没有警报。）
     let bare = 0, kids = 0;
@@ -109,7 +135,7 @@ CHECK_JS = r"""
       title: f.dataset.visualTitle || '',
       w: Math.round(r.width), h: Math.round(r.height),
       overflow: Math.round(overflow),
-      kids, bare, spill, overlap,
+      kids, bare, spill, overlap, spillParent, scrollers, scrollOver,
       controls: f.querySelectorAll('button, input, select').length,
       textLen: txt.replace(/\s+/g, ' ').length,
       bg: cs.backgroundColor,
@@ -227,6 +253,11 @@ def main():
             msgs.append('%d 个子元素伸到图框外面（裁切 / 溢出）' % x['spill'])
         if x.get('overlap'):
             msgs.append('%d 对文字互相重叠（字叠字）' % x['overlap'])
+        if x.get('spillParent'):
+            msgs.append('%d 个子元素压出父盒子（会盖到邻居上）' % x['spillParent'])
+        if x.get('scrollers'):
+            msgs.append('图内有 %d 个横向滚动区（最多超出 %dpx，窄屏/打印会被切）'
+                        % (x['scrollers'], x['scrollOver']))
         if x['textLen'] < 40 and not x['controls']:
             msgs.append('文字只有 %d 字（空图？）' % x['textLen'])
         if msgs:
