@@ -32,6 +32,20 @@ python3 scripts/doctor.py --fix    # 建 ~/.cache/oi-classnote-html/venv，装 p
 python3 scripts/doctor.py          # 体检：模块 / chromium / typst 逐项打勾
 ```
 
+**开讲前 30 秒：先知道这一讲是 10 分钟还是 40 分钟**（只读，不写任何文件）：
+
+```bash
+python scripts/preflight.py --root <课次目录>
+# 顺带查纪要链接现在能不能取到（只查不落盘）
+python scripts/preflight.py --root . --recap "https://r.qq.com/wetype/voicerecorder?share_token=XXXX"
+```
+
+它查六件事：依赖与 chromium、typ 骨架与预填覆盖、同目录的同班导出件、班测缺卡、
+纪要（能否取到 / 班次日期 / 标题是否对得上）、`录音转写.txt` 是不是这一讲的。
+最后给一句「预计 10~15 分钟（草稿档）」和下一步命令。**退出码 0 = 没有阻塞项**；
+1 = 有 `✗`（缺 typ、0 题、图文件缺失、缺核心依赖、纪要取不到）。`--fast` 跳过依赖体检，
+`--offline` 不联网。
+
 **一条命令铺场**（纪要已抓过；没抓过就加 `--recap <分享链接>`）：
 
 ```bash
@@ -128,6 +142,7 @@ oi-classnote-html/
 │   ├── qq_recap_md.py                纪要 HTML → 结构化 Markdown
 │   ├── typ_skeleton.py               ★ 解析 typ：PART/题号/图/代码（单一真源）
 │   ├── typst_html.py                 ★ v14：typ 正文 → HTML 片段（预填用）
+│   ├── preflight.py                  ★ v15.31：开讲前 30 秒预检（档位 / 阻塞项 / 下一步）
 │   ├── doctor.py                     ★ v15：依赖体检 / --fix 一键装齐（含 chromium）
 │   ├── _deps.py                      ★ v15：缺依赖时透明切换到已装齐的解释器
 │   ├── _typfile.py                   ★ v15.13：读写 typ 时保留原换行（Windows CRLF）

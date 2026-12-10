@@ -30,12 +30,15 @@ except ImportError:                    # 单独拷走某个脚本时退化为无
 API = 'https://r.qq.com/wetype/api/getVoiceRecorderResult?share_token='
 
 
-def fetch(token: str, tries: int = 3) -> dict:
+def fetch(token: str, tries: int = 3, timeout: int = 30) -> dict:
     """取分享页的 JSON。**失败要能重试**：教室里网络抖一下不该让整轮白跑。
 
     v15.15：以前是一次 `urlopen`，失败就抛裸 traceback——人看到的是
     `URLError: <urlopen error [Errno 111]>`，既不知道是网络还是链接过期，
     也不知道该不该重跑。现在：4xx 直接说「链接失效」；网络错误重试 3 次（1.5 s / 3 s 退避）。
+
+    `tries` / `timeout` 可调（v15.31）：`preflight.py` 只想知道「**现在**能不能取到」，
+    用 `tries=1, timeout=8`——预检不该为一次尝等 30 秒，重试是真正抓纪要那一步的事。
     """
     req = urllib.request.Request(
         API + token,
@@ -49,7 +52,7 @@ def fetch(token: str, tries: int = 3) -> dict:
     last = ''
     for attempt in range(tries):
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
                 body = r.read().decode('utf-8')
             try:
                 return json.loads(body)

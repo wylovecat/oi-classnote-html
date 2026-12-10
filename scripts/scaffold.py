@@ -260,7 +260,11 @@ def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None, tag=None
 
     # 思路：多数题是「怎么做 / 为什么对」两段
     if pre.get('body'):
-        L.append('    <h4 class="sub">思路分析</h4>')
+        # typ 里这道题的第一个讲解小节**自带小标题**时，别再叠一层「思路分析」：
+        # 页面上会连出两个 h4（`思路分析` 紧接 `旧解法：搜索逐位确定`），
+        # 看着像两个同级小节套在一起（v15.30 实测算法四第 10 讲 5 张卡全中）。
+        if not pre['body'].lstrip().startswith('<h4'):
+            L.append('    <h4 class="sub">思路分析</h4>')
         L.append(pre['body'])
     else:
         L.append('    <h4 class="sub">TODO 思路小标题</h4>')
@@ -530,8 +534,54 @@ def generic_section(name, figs, img_keys, pre_body='', fig_notes=None):
 # ---------------- build.json ----------------
 
 
+def derive_toc(info, questions):
+    """目录由 typ 的 PART 顺序推（v15.30）。
+
+    旧行为只有「首项 → 全部题号 → 附加项」三段，而 typ 的 PART 里
+    **没有题号的那几节**（学习目标 / 知识纲要 / 作业布置 / 下节预告）
+    从来没进过目录——页面上五六个 PART，目录里只有 PART 1 与题号，
+    学生点不到「知识纲要」。lecture 11/12 是手写 `toc_extra_before` 补的，
+    每讲都要补一遍，漏一讲就静默少几条。
+
+    规则（按文档顺序，题号整体只能放在一个块里）：
+      · 最后一个「有题目的 PART」之前的无题 PART → `toc_extra_before`，
+        再补上那个 PART 自己的链接（它后面紧跟着它的题号）；
+      · 它之后的无题 PART → `toc_extra`；
+      · 首项的题号若在别处也列了，就从题号列表里去掉（`toc_skip`）——
+        条件是「首项只占一部分题」，全讲只有这些题时不能跳（否则目录里一个题都没有）。
+
+    两个已知边界（都是「不报错、只难看」，所以在这里写死，别让下一个人重踩）：
+      · 题**全在首项**时（`last_q == 0`），首项已经由 `toc_first` 链过一次，
+        不能再往 `toc_extra_before` 里放同一个 PART——否则目录里同名两条；
+      · 题**分散在不相邻的多个 PART** 时只能保住最后那个 PART 的名字，
+        中间那几个 PART 的标题进不了目录（题号仍按文档顺序列）。
+        `gen_shell` 的目录是「一个题号块」，要支持多块得连它一起改。
+    """
+    parts = info.get('parts') or []
+    q_by_part = {}
+    for q, _name, part in questions:
+        q_by_part.setdefault(part, []).append(q)
+    qidx = [i for i, p in enumerate(parts) if q_by_part.get(p)]
+    if not parts or not qidx:
+        return [], [], []
+    last_q = qidx[-1]
+    before = [{'href': 'part%d' % (i + 1), 'label': p}
+              for i, p in enumerate(parts) if 0 < i < last_q
+              and not q_by_part.get(p)]
+    # last_q == 0：题目全在首项，首项已由 toc_first 链过，别再加一条同名的。
+    if last_q > 0:
+        before.append({'href': 'part%d' % (last_q + 1), 'label': parts[last_q]})
+    after = [{'href': 'part%d' % (i + 1), 'label': p}
+             for i, p in enumerate(parts) if i > last_q]
+    skip = []
+    first_qs = q_by_part.get(parts[0], [])
+    if first_qs and len(first_qs) < len(questions):
+        skip = list(first_qs)
+    return before, after, skip
+
+
 def build_json(info, figs, questions, spec_ids, cfg_path, shell_text,
-               sh_sub='', sh_desc=''):
+               sh_sub='', sh_desc='', old=None):
     title = info.get('title') or ''
     course = info.get('course') or ''
     m = re.match(r'^(第\s*\d+\s*讲)\s*[·:： ]?\s*(.*)$', title)
@@ -550,6 +600,29 @@ def build_json(info, figs, questions, spec_ids, cfg_path, shell_text,
     # 题号 → 图/代码 的键全部按 typ 推，不手抄
     parts = ['template.html'] + ['part%d.html' % (i + 2)
                                  for i in range(len(info['parts']) - 1)]
+    toc_before, toc_after, toc_skip = derive_toc(info, questions)
+    # 首屏图形（glyph_svg）是**这一讲自己的画**，没有推导来源；
+    # 重建时若不沿用旧值就会被 `glyph: false` 抹掉（v15.30）。
+    old_shell = ((old or {}).get('shell') or {})
+    glyph_svg = old_shell.get('glyph_svg')
+    shell = {
+        # 能推的一律推掉（v14）：kicker 的主题就是 typ 标题去掉「第N讲」，
+        # 时间就是 typ 的 date 字段，目录首项就是第一个 PART 的名字。
+        # 以前这三处也是 `TODO …`，人得回头翻 typ 再填一遍。
+        'kicker': 'ALGO NOTE · %s · %s' % (course, topic or 'TODO 主题'),
+        # v15.3：能从 typ 的「学习目标 / 知识纲要」里取到就不留 TODO
+        'sub': sh_sub or 'TODO 一句话概括这一讲的主线（30~50 字）',
+        'description': sh_desc or 'TODO 给搜索引擎 / 分享卡片看的摘要（80~120 字）',
+        'meta': {'教师': '吴老师'},
+        'date': shell_date or 'TODO 年月',
+        'toc_first': (info['parts'][0] if info.get('parts') else 'TODO 首项'),
+        'toc_extra_before': toc_before,
+        'toc_skip': toc_skip,
+        'toc_extra': toc_after,
+        'glyph': False,
+    }
+    if glyph_svg:
+        shell['glyph_svg'] = glyph_svg
     return {
         'typ': '课堂笔记.typ',
         'img_dir': 'img',
@@ -559,20 +632,7 @@ def build_json(info, figs, questions, spec_ids, cfg_path, shell_text,
         'css': ['base.css', 'extra.css', 'lesson.css', 'figure.css', 'print.css'],
         'js': 'app.js',
         'board_h': '140mm',
-        'shell': {
-            # 能推的一律推掉（v14）：kicker 的主题就是 typ 标题去掉「第N讲」，
-            # 时间就是 typ 的 date 字段，目录首项就是第一个 PART 的名字。
-            # 以前这三处也是 `TODO …`，人得回头翻 typ 再填一遍。
-            'kicker': 'ALGO NOTE · %s · %s' % (course, topic or 'TODO 主题'),
-            # v15.3：能从 typ 的「学习目标 / 知识纲要」里取到就不留 TODO
-            'sub': sh_sub or 'TODO 一句话概括这一讲的主线（30~50 字）',
-            'description': sh_desc or 'TODO 给搜索引擎 / 分享卡片看的摘要（80~120 字）',
-            'meta': {'教师': '吴老师'},
-            'date': shell_date or 'TODO 年月',
-            'toc_first': (info['parts'][0] if info.get('parts') else 'TODO 首项'),
-            'toc_extra': [],
-            'glyph': False,
-        },
+        'shell': shell,
         'svg': svg_map,
         'images': imgs,
         'alts': alts,
@@ -880,8 +940,17 @@ def main():
                        if a.prefill else ('', ''))
     sh_sub = ov.get('sub') or sh_sub
     sh_desc = ov.get('description') or sh_desc
+    # 旧配置要读：`glyph_svg`（本讲自己的首屏图）没有推导来源，
+    # 重建时得沿用，否则每跑一次 `bootstrap --force` 就被 `glyph: false` 抹掉。
+    old_cfg = {}
+    _bcfg = os.path.join(bdir, 'build.json')
+    if os.path.exists(_bcfg):
+        try:
+            old_cfg = json.loads(read(_bcfg))
+        except ValueError:
+            old_cfg = {}
     cfg = build_json(info, figs, questions, spec_ids, cfg_path, read(typ_path),
-                     sh_sub, sh_desc)
+                     sh_sub, sh_desc, old=old_cfg)
     cfg['parts'] = ['template.html'] + ['part%d.html' % (i + 2)
                                         for i in range(len(chunks))]
 

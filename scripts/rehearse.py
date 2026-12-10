@@ -10,7 +10,8 @@ v15.3 之前，「提速」是拿历史讲次事后算的：改完脚本，过�
 2 张板书图 / 2 份题面卡），写法和真实 typ 一致：`=== 关键思路` + `#tip[…]`
 + `#warn[…]` + `oiAssist` 代码标记。本脚本把它复制到临时目录，跑：
 
-    bootstrap（铺场）→ 代填「易错点」（模拟人写 3~5 句）→ iterate --fast（构建+校验）
+    preflight（开讲前预检）→ bootstrap（铺场）→ 代填「易错点」（模拟人写 3~5 句）
+    → iterate --fast（构建+校验）→ finish（回写→重建→校验→编译）
 
 然后打印：预填了多少字、还剩几处 TODO、机器侧一共多少秒、产物多大。
 **阈值写在本文件里**：预填字数掉下去、TODO 涨上去、verify 不绿，都判红——
@@ -115,6 +116,16 @@ def main():
 
     py = sys.executable
     t_all = time.time()
+
+    # ---- 开讲前预检（v15.31）：它说的「10 分钟 / 40 分钟」也要在夹具上有数 ----
+    # 预检是唯一「跑在花时间之前」的一步：它要是自己错了，后面全部白跑。
+    rc_pf, out_pf, dt_pf = run([py, os.path.join(HERE, 'preflight.py'),
+                                '--root', '.', '--fast'], lesson)
+    pf_ok = rc_pf == 0 and '预计' in out_pf and '阻塞项' not in out_pf
+    print('  开讲前预检  %5.2f s   预计 %s   %s' % (
+        dt_pf, field(r'预计\s+(\S+)', out_pf, '?'), '✓' if pf_ok else '✗ 见下'))
+    if not pf_ok:
+        print('\n'.join(out_pf.splitlines()[-12:]))
 
     rc, out, dt = run([py, os.path.join(HERE, 'bootstrap.py'), '--root', '.'], lesson)
     if rc != 0:
@@ -313,7 +324,60 @@ def main():
         if not a.keep:
             shutil.rmtree(croot, ignore_errors=True)
 
+    # 变体四：预检自己的反向测试。一个不会红、也不会点名 D17 的预检，
+    # 只是一份好看的报告（C2「校验器没红过，就不算验过」）。
+    pf_miss = pf_shell = pf_fp = None
+    if a.variants:
+        nd = tempfile.mkdtemp(prefix='rehearse_pf_none_')
+        rc_n, out_n, _ = run([py, os.path.join(HERE, 'preflight.py'),
+                              '--root', nd, '--fast'], SKILL)
+        pf_miss = rc_n == 1 and '没有 `课堂笔记.typ`' in out_n
+        if not a.keep:
+            shutil.rmtree(nd, ignore_errors=True)
+
+        sd = tempfile.mkdtemp(prefix='rehearse_pf_shell_')
+        shutil.copytree(FIXTURE, sd, dirs_exist_ok=True)
+        shutil.move(os.path.join(sd, '课堂笔记.typ'),
+                    os.path.join(sd, '算法_01笔记.typ'))
+        open(os.path.join(sd, '课堂笔记.typ'), 'w', encoding='utf-8').write(
+            '#let conf(course: "算法", title: "第01讲 复演", author: "吴老师",'
+            ' date: "2026年12月6日") = []\n= 知识纲要\n== A0001 前缀和\n')
+        rc_s, out_s, _ = run([py, os.path.join(HERE, 'preflight.py'),
+                              '--root', sd, '--fast'], SKILL)
+        pf_shell = 'D17' in out_s and '算法_01笔记.typ' in out_s
+        if not a.keep:
+            shutil.rmtree(sd, ignore_errors=True)
+
+        # 假阳性两条（在真实讲次上各误报过一次，都是「判据比被测对象更宽」）：
+        #   ① 老师模板头部的 `//` 注释里也有 `**`，那不是正文，不该报「双星」；
+        #   ② 题面卡还会从 `作业/` 里取（「作业讲解」那一题不在班测里），
+        #      只扫班测会稳定地说「缺 1 张」。
+        fd = tempfile.mkdtemp(prefix='rehearse_pf_fp_')
+        shutil.copytree(FIXTURE, fd, dirs_exist_ok=True)
+        with open(os.path.join(fd, '课堂笔记.typ'), 'a', encoding='utf-8') as f:
+            f.write('\n//   标记**之间**会被覆盖，标记**之外**随便写。\n')
+        hw = os.path.join(fd, '作业', '10_作业')
+        os.makedirs(hw, exist_ok=True)
+        shutil.move(os.path.join(fd, '班测', '复演卷', 'A0002.md'),
+                    os.path.join(hw, 'A0002.md'))
+        rc_f, out_f, _ = run([py, os.path.join(HERE, 'preflight.py'),
+                              '--root', fd, '--fast'], SKILL)
+        pf_fp = '双星' not in out_f and '缺 1 张' not in out_f
+        if not a.keep:
+            shutil.rmtree(fd, ignore_errors=True)
+
+        print('  预检反向    %s   %s' % ('  —  ', '✓ 缺 typ 会红 / 空壳点名 D17 / 两条假阳性不报'
+                                       if (pf_miss and pf_shell and pf_fp)
+                                       else '✗ 预检没红、没点名，或报了假阳性'))
+
     checks = [
+        ('开讲前预检', pf_ok, '预计 %s' % field(r'预计\s+(\S+)', out_pf, '?')),
+        ('预检拦缺 typ', pf_miss if pf_miss is not None else True,
+         '' if pf_miss is not None else '（未要求，跳过）'),
+        ('预检认出空壳 typ（D17）', pf_shell if pf_shell is not None else True,
+         '' if pf_shell is not None else '（未要求，跳过）'),
+        ('预检不误报：注释里 `**` / 作业题面卡', pf_fp if pf_fp is not None else True,
+         '' if pf_fp is not None else '（未要求，跳过）'),
         ('预填字数 ≥ %d' % PREFILL_MIN_CHARS, pre_chars >= PREFILL_MIN_CHARS,
          '%d 字' % pre_chars),
         ('预填卡数 ≥ %d' % PREFILL_MIN_CARDS, pre_cards >= PREFILL_MIN_CARDS,

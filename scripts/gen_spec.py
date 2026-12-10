@@ -229,6 +229,24 @@ def pick_range(hint: str) -> str:
                 full = clean(ln)
                 break
 
+    # 「对于 100% 的数据，」**换行**再写约束（v15.30 实测 A0683）：
+    # 题面里那两句被硬换行拆成两行，旧逻辑只取了「对于100%的数据，」，
+    # 题面卡的「范围」行于是只剩半句话——**不报错**，学生看不到范围。
+    # 判据：全量那行以「，/；/：」结尾，且后面紧跟的行不是另一个「对于」分档。
+    if full:
+        fi = next((i for i, x in enumerate(plain) if clean(x) == full), -1)
+        joined = full
+        if fi >= 0 and re.search(r'[，,；;：:]\s*$', joined):
+            j = fi + 1
+            while j < len(plain):
+                nxt = clean(plain[j])
+                if (not nxt or '对于' in nxt or re.search(r'\d+\s*\\?%', nxt)
+                        or nxt.startswith(('注意', '保证'))):
+                    break
+                joined = joined.rstrip() + ' ' + nxt
+                j += 1
+        full = joined
+
     # 分档（非 100% 的「对于 X% 的数据」）
     parts = []
     for ln in plain:
@@ -448,9 +466,10 @@ def build_spec(p: dict) -> str:
         # 换成「；」连接，读起来仍是并列关系。
         items = [x.strip() for x in s.split('\n')
                  if x.strip() and not x.startswith('|')]
-        # 原文每段已经以「。」结尾，再补「；」会得到「。；」这种双重标点。
-        # 去掉段末的句号再连。
-        items = [re.sub(r'[。．.]\s*$', '', it) for it in items]
+        # 原文每段已经以「。」结尾，再补「；」会得到「。；」这种双重标点；
+        # 有的题面段末本来就是「；」（A1122 的输出格式「占用一行；」+ 换行），
+        # 连起来变成「；；」。两类都去掉再连。
+        items = [re.sub(r'[。．.；;，,、]\s*$', '', it) for it in items]
         return inline('；'.join(items) + ('。' if items else ''))
 
     # 范围与「注意」分成两行：合成一行时，A0623 那种「提示段只有一条注意」

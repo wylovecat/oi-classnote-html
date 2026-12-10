@@ -2793,6 +2793,6 @@ cat warns.md | python scripts/set_warns.py --root . --stdin
 - [ ] typ 里 0 段代码 / 0 张图时，已核对同班次的 `算法六_NN笔记.typ`，确认是**没讲**而不是**没导出**（见 v11）
 - [ ] 「作业讲解」这一节的存在性有依据（typ 的一级标题 + 录音开头在讲），不是凭默认（见 D14）
 - [ ] 成品里没有 `scaffold.py` 留下的「图解（待归位）」PART，`parts` 里也没有 `part7.html`
-- [ ] 目录顺序与 PART 顺序一致（`toc_extra_before` / `toc_skip` 用过），没有题号重复出现（见 v11）
+- [ ] 目录顺序与 PART 顺序一致（`scaffold` 自 v15.30 起自动推；没题号重复，也没漏掉无题 PART，见 v15.30）
 - [ ] 公式块 / 图解说明用的是公共层 `.formula` / `.fig-note`，`lesson.css` 里没有它们的副本（见 D15）
 - [ ] 图件里的位格子 / 状态格**写出了 0 和 1**，不是只靠亮暗色区分（见 D11）

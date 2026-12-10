@@ -52,8 +52,20 @@ def cell(x):
 
 
 def read(p):
-    with open(p, encoding='utf-8') as f:
-        return f.read()
+    """读文本：先 utf-8，失败再试 GB18030（v15.30）。
+
+    `录音转写.txt` 是微信输入法 / Windows 记事本导出的，**很可能是 GBK**。
+    带口音的转写文件在 UTF-8 下读会抛 `UnicodeDecodeError`，把整个
+    `bootstrap` 的第六步带崩——而这一步只是「提醒你是不是别的讲次」，
+    不该因为编码把铺场打断。
+    """
+    raw = open(p, 'rb').read()
+    for enc in ('utf-8-sig', 'gb18030'):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode('utf-8', errors='replace')
 
 
 def figures(bdir):

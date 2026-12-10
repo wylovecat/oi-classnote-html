@@ -100,7 +100,7 @@
 | `selftest` 判「typ 里残留 Markdown / LaTeX 语法」 | 转写/粘贴把 `!\[…\](…)`、`\bmod` 写进了 typ，Typst 老实排成一行字 | 改成 `#image(...)` 与 `$ ... $`；判据**不要**去收 `\,`（Typst 的细空格，正常写法，见 A10） |
 | `extract_figures` 报「脚本引用的 0 个 id 全部有归属」 | 纪要用 `var $=function(id){return document.getElementById(id)}` 这种**匿名包装**，或 `el = id => …` | v11 已收匿名/箭头两种；数目仍是 0 就去看 `jsrefs.py`（见 C14） |
 | `regress` 报「与预期不符：图件公共类无样式」而产物是好的 | 本讲图件一个都没用 `.fx/.console/.dcard`，删掉没人用的规则当然不红 | v11 已改成「按产物实际用到的公共类」决定测不测（见 C14） |
-| 目录顺序乱 / 某道题在目录里出现两次 | PART 顺序不是「题号打头」，默认 TOC 排法不适用 | `toc_extra_before` + `toc_skip`（第 6 步，v11） |
+| 目录顺序乱 / 某道题在目录里出现两次 / 少了「知识纲要」 | PART 顺序不是「题号打头」，默认 TOC 排法不适用；或题全在首项时首项被链了两次 | v15.30 起 `scaffold.derive_toc` 自动推（`toc_extra_before`/`toc_skip` 别手写）；边界见该函数 docstring |
 | 成品里多出一个「图解（待归位）」PART | `scaffold.py` 的临时 PART 7 没删 | 图搬进题卡后，从 `build.json` 的 `parts` 删掉并删除 `part7.html`（第 6 步） |
 | 「作业讲解」凭空出现，或该有却没有 | 作业讲评是有条件的：大家都做完了就不讲 | 只看两处：typ 有没有 `= 作业讲解`、录音开头有没有在讲上一讲的题（第 4 步） |
 | `gen_figure_css` 报「有 N 个变量既没桥接、也没有兜底值」 | 纪要模板的调色板变量（`--soft/--faint/--line2/…`）随 `:root` 一起被丢掉了 | 进 `VAR_ALIAS`（v11 已补六个），**别写进 `lesson.css`**——换讲次还会再出现（见 D15） |
@@ -120,3 +120,4 @@
 | 全页只有一个公式条没底色、不居中、不等宽 | 纪要模板偶有把公式条写成 `.formula-main`（自带 `.fmod` 角标），而它 CSS 里只定义 `.formula` | `assets/figure.css` 两个名字都给上（v14 已加）；生成器那行「需要自己补的 class」要当待办读（见 A16） |
 | PART 正文开头是一整行 `// >>> oiAssist:note:…`，小标题显示成 `=== 名称` | `typst_html.parse_sections()` 没跳过 `//` 与 `#image(` 行，也没把 `=== 名称` 当标题 | v14 已修；这类「把 typ 源码摆到页面上」的失败不会报错，联系图上看首屏几行（见 C19） |
 | 笔记正文讲的是另一讲的题（内容与 typ 主题完全不符） | 目录里的 `录音转写.txt` 是**别的讲次**留下的，而 `verify.py` 只比题号/代码/图数 | 正文只认 r.qq.com 纪要 + typ；用「纪要标题 ↔ typ `title:`」和「`createTimeMs` 落在本班次」两处核对（见 D18） |
+| 真跑一讲才发现是 40 分钟不是 10 分钟：typ 是空壳 / 纪要在生成 / 少几张题面卡 / 转写是别的讲次 | 这些都**不在** `verify` 的判据里，它们决定的是「开跑前该换什么材料」 | `python scripts/preflight.py --root .`（v15.31，只读，30 秒）——档位 + `✗`/`!` 逐条点名（D17 / D18 / 班次 / 缺卡） |

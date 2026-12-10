@@ -36,6 +36,8 @@ metadata:
 ## 工作流总览
 
 ```
+-0. 开跑前 30 秒（v15.31）→ preflight.py：**只读**地判「这一讲是 10 分钟还是 40 分钟」，
+                     点名缺 typ / 空壳 typ（D17）/ 纪要取不到或班次不符 / 缺题面卡 / 转写是别的讲次（D18）
 0a. 依赖体检（v15）→ doctor.py（一次装好：pillow/bs4/lxml/playwright + chromium）
                      → 之后缺依赖时 iterate/bootstrap 会**自动切到**它记下的解释器
 0. 铺场（v14/v15） → bootstrap.py 一条命令做完 1/2/5/6 与 brief（**约 0.1 s**，进程内）：
@@ -99,6 +101,20 @@ browser_check → screen_preview 串成一条，失败即停。
 就整讲 0 字），图注从纪要的 `data-visual-relation` 预填，`qtag` / 首屏 sub / 摘要
 从 typ 与纪要小节标题预填，搬图交给映射表。
 人只剩「读一页 brief + 写 3~5 句易错点（+ 1 句 PART 副标题）+ 核对预填语气」。
+
+**开跑之前 30 秒：先判这一讲属于哪一档。**
+
+```bash
+python scripts/preflight.py --root <课次目录>          # 只读；加 --recap 顺带查链接能否取到
+```
+
+它把「开跑之后才会发现」的几件事提前说完：依赖与 chromium、typ 的预填覆盖、
+同目录的同班导出件（D17：空壳 typ 的真内容常在那儿）、班测缺卡、纪要与班次
+（`createTimeMs` 与 typ 的 `date:` 是否同一天、标题是否对得上）、`录音转写.txt`
+是不是这一讲的（D18）。最后给一句「预计 10~15 分钟（草稿档）」与下一步命令；
+退出码 **0 = 没有阻塞项**，1 = 有 `✗`（缺 typ / 0 题 / 图文件缺失 / 缺核心依赖 / 纪要取不到），
+`--strict` 让 `!` 风险项也算失败。**它不替代 `bootstrap`**：预检绿只说明材料与环境的档位，
+成品好不好仍由 `verify` + 联系图决定。
 
 2026-12 实测（算法六第 11 讲，5 题 / 11 图 / 3 个交互 Demo）：
 
@@ -1202,29 +1218,33 @@ t.style.pointerEvents = 'none';   // 数字不挡住圆圈的点击
 
 不写 `shell` 段时行为与旧版完全一致，老课次不用改。
 
-**PART 顺序不是「题号打头」时，目录要用 `toc_extra_before` + `toc_skip`（v11）**。
+**PART 顺序不是「题号打头」时，目录由 `scaffold.derive_toc` 推（v15.30；v11~v15.29 是手写）**。
 默认目录是「首项 → 全部题号 → 附加项」，这只适合「作业讲解打头、题号全在课堂练习」
 的讲次。算法六第 10 讲的一级标题是
 `作业讲解 → 学习目标 → 知识纲要 → 课堂练习 → 作业布置 → 下节预告`，
 而 `作业讲解` 里只有一道 A2560，硬按默认排会变成
 「作业讲解 / A2560 / A0922 / … / 学习目标 / 知识纲要」——**顺序全错**。
 
-```json
-"toc_first": "作业讲解",
-"toc_skip": ["A2560"],
-"toc_extra_before": [
-  {"href": "part2", "label": "学习目标"},
-  {"href": "part3", "label": "知识纲要"},
-  {"href": "part4", "label": "课堂练习"}
-],
-"toc_extra": [
-  {"href": "part5", "label": "作业布置"},
-  {"href": "part6", "label": "下节预告"}
-]
+现在 `scaffold` 直接按 typ 的 PART 顺序排：
+
+- 最后一个「有题目的 PART」之前的无题 PART → `toc_extra_before`；
+- 它之后的 → `toc_extra`；
+- 首项的题目已经由首项那条链接代表 → 进 `toc_skip`（条件是「首项只占一部分题」，
+  全讲只有这些题时不能跳，否则目录里一个题号都没有）。
+
+算法四第 02 讲（作业讲解打头）实测产出：
+
+```
+part1 作业讲解 · part2 学习目标 · part3 知识纲要 · part4 课堂练习
+A0498 堆 · A0500 瑞瑞的木板 · A0630 公交车乘客 · A1164 序列合并
+part5 作业布置 · part6 下节预告
 ```
 
-`toc_skip` 是必须的：不跳的话 A2560 会在目录里出现两次
-（一次作为「作业讲解」的代表题、一次在题号列表里）。
+**不要再手写这三个字段**：`scaffold` 每次重建都会重算并覆盖 `build.json` 的
+`shell` 段，手写的 `toc_extra_before` 会静默消失。两个已知边界写在
+`derive_toc` 的 docstring 里：题**全在首项**时不重复写同一个 PART；
+题**分散在不相邻的多个 PART** 时只能保住最后一段的名字——那种讲次要改
+`gen_shell` 的题号块，填 `build.json` 解决不了。
 
 **`scaffold.py` 的「图解（待归位）」PART 不要留在成品里。** 它把「猜不出归属的图」
 堆成一个 PART 7，作用是提醒你搬——搬完之后要两件事一起做：
@@ -1937,6 +1957,9 @@ for ch in pdf.pages[0].chars:
 - `scripts/verify.py` — 五组校验 + **标签配平 / 题卡归属 / 变量成环**（期望值从 typ 推导）
 - `scripts/browser_check.py` — **浏览器层**：JS 错误 / 溢出 / 图片解码 / SVG 文字越界 / **图件字底对比度** / Demo 行为（`--demo`）；`--shot` 顺手带出全页截图给联系图复用
 - `scripts/gen_figure_css.py` — **从纪要 CSS 裁出 figure 样式**，替代手写 `figure.css`；保留 `@media` 外壳与条件、从变量定义处收类名、同名不同义的 `--code-bg` 自动修正
+- `scripts/preflight.py` — **开讲前 30 秒预检**（v15.31）：只读地查依赖 / typ 预填覆盖 /
+  同班导出件（D17）/ 班测缺卡 / 纪要与班次 / `录音转写.txt` 归属（D18），
+  输出「预计 10~15 分钟（草稿档）」与下一步命令；`✗` 返回 1，`--strict` 让 `!` 也算失败
 - `scripts/doctor.py` — **依赖体检 + 一键装齐**（v15）：pillow / bs4 / lxml / playwright / chromium / pymupdf / typst；`--fix` 建专用 venv，`--use` 指向现成解释器
 - `scripts/_deps.py` — **缺依赖时的透明升级**（v15）：`ensure()` 能 `execv` 到 doctor 记下的解释器，切不过去就打印一条可粘的修法（比裸 traceback 有用）
 - `scripts/fig_preview.py` — **图件联系图**（v15）：所有 `figure.dv` 各自截图拼成一张 + 逐图几何告警（尺寸 0 / 横向溢出 / 裸元素过多 / 空图）；`iterate.py` 默认跑

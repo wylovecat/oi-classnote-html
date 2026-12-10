@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.29",
+  "version": "2.9.31",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -27,6 +27,7 @@
       "references/real-runs.md"
     ],
     "scripts": [
+      "scripts/preflight.py",
       "scripts/set_texts.py",
       "scripts/_typfile.py",
       "scripts/finish.py",
@@ -87,6 +88,30 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.31",
+      "notes": [
+        "v15.31 新增 scripts/preflight.py：开讲前 30 秒**只读**预检——依赖/chromium、typ 骨架与预填覆盖（每题 ≥120 字算「有正文」）、同目录同班导出件（空壳 typ 点名 D17 并给 cp 命令）、班测缺卡、纪要与班次（createTimeMs 对比 typ 的 date、标题二字词重合）、录音转写归属（复用 gen_brief.transcript_note，D18）；最后输出档位与下一步命令",
+        "档位阈值取自 real-runs 十讲真实数据：预填 ≥250 字/题且全覆盖 ≈10~15 分钟（草稿档）、覆盖 60%~99% ≈15~25、0 字但有更富的同班导出件 ≈20~30、0 字且没有 ≈35~45；缺几张题面卡逐张加；退出码 0/1/2，--strict 让 ! 风险项也返回 1",
+        "qq_recap.fetch 增加 tries/timeout 参数：预检用 tries=1, timeout=8 只问「现在能不能取到」，不为一次尝等 30 秒；链接坏但 .recap/ 有副本时降为 ! 并继续用本地那份（不再判阻塞）",
+        "rehearse --variants 增加 5 条预检断言：夹具上返回 0 且给出档位、删掉 typ 必须 exit 1、空壳 typ + 更富同班导出件必须点名 D17、注释里的 ** 不报双星、作业/ 里的题面卡不报缺卡——「不会红、也不会点名 D17 的预检，只是一份好看的报告」",
+        "README 快速开始加「开讲前 30 秒」、SKILL 的 10 分钟流程加同段；preflight 不写盘、不建 .build/、不 execv 切解释器",
+        "拿 15 份真实讲次目录校准，修掉三处假阳性：双星误报 // 注释（每份 6 处）、题面卡漏扫 作业/（作业讲解那题）、材料核对用标题二字词（typ 标题常是学科级，改成「纪要正文命中题名/题号」）；改完 15 份只剩真问题（1 份转写是别的讲次、2 份没有纪要）"
+      ]
+    },
+    {
+      "version": "2.9.30",
+      "notes": [
+        "v15.30 目录由 typ 的 PART 顺序推导：scaffold.derive_toc 把最后一个带题 PART 之前的无题 PART 放进 toc_extra_before、之后的放进 toc_extra，首项题号已由首项链接代表时进 toc_skip；实测算法四第 02 讲（作业讲解打头）目录 6 段 PART 齐全、题号不重复",
+        "derive_toc 两个边界写进 docstring 并修掉初版缺陷：题全在首项时不重复写 toc_extra_before；题分散在多个不相邻 PART 时只保住最后一段名字（要支持多段需改 gen_shell 的题号块）",
+        "bootstrap --force 不再抹掉首屏图：build_json 读旧 build.json 沿用 glyph_svg（无推导来源），否则每次重建后退回 glyph:false、页面标题下空白",
+        "题卡不再叠两层 h4：typ 里第一个讲解小节自带小标题时，不再在它上方加「思路分析」（算法四第 10 讲 5 张卡全中）",
+        "题面卡的「范围」行不再被硬换行截断：全量那行以 ，/；/： 结尾且下一行不是另一个「对于」分档/百分比/注意/保证时，gen_spec.pick_range 把后续行并进来（A0683）",
+        "gen_brief 读录音转写按 utf-8-sig → gb18030 → replace 回退：微信输入法/记事本导出的 GBK 文本不再把 bootstrap 第六步带崩",
+        "复演 --full --pdf --variants 28 项断言全绿、冷启动到全绿 10.68 s；selftest --scan 扫真实笔记 10 份 / 38 题硬问题 0 条",
+        "gen_spec.build_spec 并列项连接补一类：题面段末本来就是「；」时（A1122 的输出格式「占用一行；」+ 换行）会拼成「；；」，现在 。．.；;，,、 一律先去掉再连"
+      ]
+    },
     {
       "version": "2.9.29",
       "notes": [
