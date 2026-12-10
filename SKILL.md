@@ -50,7 +50,7 @@ metadata:
                      → 每题「题意→思路→图解→代码→易错点」
                      → scaffold.py 直接把机械骨架生成出来（v10）
                      → --prefill 把 typ 的「思路/易错」与图注一起填进去（v14）
-                     → gen_brief.py 出 60 行 brief，替代读三份长材料（v14）
+                     → gen_brief.py 出 60 行 brief，替代读三份长材料（v14；v15.5 起每题附「易错候选」）
 5. 提取可复用件    → extract_figures.py（补 id、修 viewBox、去重复角标、对账）
                     → gen_figure_css.py --append assets/figure.css（零手写）
 5b. 图件归位       → place_figures.py --auto：按「纪要小节 → 题号」自动搬（v15）
@@ -105,7 +105,7 @@ browser_check → screen_preview 串成一条，失败即停。
 | 阶段 | 手段 | 用时 |
 | --- | --- | --- |
 | 铺场 | `bootstrap.py`（抓纪要→抽图→题面卡→figure.css→骨架→brief 六合一） | **1.0 s** |
-| 读材料 | 只读 `.build/brief.md`（60 行，取代 typ/转写/纪要三份长文） | 1–2 min |
+| 读材料 | 只读 `.build/brief.md`（60 行，取代 typ/转写/纪要三份长文；每题附纪要原文与**易错候选**） | 1–2 min |
 | 搬图 | `place_figures.py` + 一张映射表（brief 的「所在小节」列就是依据） | 1–2 min |
 | 短文本 | v15.3 起只剩「易错点」与没写正文的那 1 个 PART 副标题（`qtag` / 首屏 sub / 摘要已预填） | ~1 min |
 | 收尾 | `iterate.py`（含浏览器层与联系图）+ 按红项改 | 1–2 min |
@@ -734,6 +734,7 @@ info = typ_skeleton.parse(open('课堂笔记.typ', encoding='utf-8').read())
 | 遇 `= 一级标题` 必须重置「当前题号」 | 知识纲要的图会被算进上一题 |
 | 只认未被 `//` 注释的 `#image` | 把老师禁用的备用图也贴出来 |
 | 图片按最近标题归属（题 / section） | section 图混进题卡 |
+| `= 作业布置` 里的 `== A1234 …（作业提示）` 算**小节**，不算题卡 | 成品多出两张「缺题面卡 + 全 TODO」的空卡（19 份历史 typ 里 2 份踩到，见 C33） |
 
 ### 解析完先跑一次跨讲次自检（v9 新增）
 

@@ -25,6 +25,10 @@
 import html
 import re
 
+# 与 typ_skeleton.HINT_PARTS 同一份名单：`= 作业布置` 里的 `== A…` 是提示，
+# 不是题卡，正文要留在这一节里（别在第一个 `==` 处截断）。
+HINT_PARTS = ('作业布置', '作业安排')
+
 # `$…$` 里常见的记号 → 读得出来的字符
 MATH_WORDS = [
     (r'\\times', '×'), (r'\\approx', '≈'), (r'\\leq', '≤'), (r'\\geq', '≥'),
@@ -329,8 +333,13 @@ def parse_sections(typ_text):
             flush()
             cur, buf = m1.group(1).strip(), []
         elif m2:
-            flush()
-            cur, buf = None, []
+            # `= 作业布置` 里的 `== A0912 …（作业提示）` 是提示、不是题卡：
+            # 它不结束本节，降一级当小标题，正文照常收集（v15.5，见 typ_skeleton.HINT_PARTS）。
+            if any(h in (cur or '') for h in HINT_PARTS):
+                buf.append('===' + ln[2:])
+            else:
+                flush()
+                cur, buf = None, []
         elif cur:
             # `//` 注释与 `#image(...)` 都不是正文：前者是 oiAssist 的标记块，
             # 后者由 build.py 从 images 配置里取。漏掉这一条会让「知识纲要」的

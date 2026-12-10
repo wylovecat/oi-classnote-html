@@ -40,6 +40,7 @@ FIXTURE = os.path.join(SKILL, 'bench', 'lecture')
 PREFILL_MIN_CHARS = 400      # 夹具两题的题意 + #tip 讲解，实测约 480 字
 PREFILL_MIN_CARDS = 2
 TODO_AFTER_FILL = 0          # 代填易错点之后必须清零
+WARN_CAND_MIN = 1            # brief 里至少要摘出一条「易错候选」（v15.5）
 N_FIGURES = 2
 N_BOARD_IMAGES = 3      # 2 张题卡板书 + 1 张知识纲要的节级图
 
@@ -150,8 +151,16 @@ def main():
     if not ok:
         print('\n'.join(out2.splitlines()[-14:]))
 
+    brief_p = os.path.join(lesson, '.build', 'brief.md')
+    brief = open(brief_p, encoding='utf-8').read() if os.path.exists(brief_p) else ''
+    n_cand_q = brief.count('**易错候选**')
+
     htmls = glob.glob(os.path.join(lesson, '*课堂笔记*.html'))
     size = os.path.getsize(htmls[0]) / 1024.0 if htmls else 0
+    # 「作业布置」里的 `== A0003 …（作业提示）` 是提示、不是题卡：
+    # 页面上要看到这段文字，且**不能**出现 id="a0003" 的空卡（v15.5）。
+    page = open(htmls[0], encoding='utf-8').read() if htmls else ''
+    hint_ok = ('作业提示（选做）' in page and 'id="a0003"' not in page)
 
     checks = [
         ('预填字数 ≥ %d' % PREFILL_MIN_CHARS, pre_chars >= PREFILL_MIN_CHARS,
@@ -162,6 +171,9 @@ def main():
         ('板书图 = %d' % N_BOARD_IMAGES, n_board == N_BOARD_IMAGES,
          '%d 张' % n_board),
         ('代填后 TODO = %d' % TODO_AFTER_FILL, todo1 == TODO_AFTER_FILL, str(todo1)),
+        ('易错候选 ≥ %d 题' % WARN_CAND_MIN, n_cand_q >= WARN_CAND_MIN,
+         '%d 题' % n_cand_q),
+        ('作业提示按小节渲染', hint_ok, '不算题卡'),
         ('构建与校验全绿', ok, ''),
         ('有产物 HTML', bool(htmls), '%.0f KB' % size),
     ]

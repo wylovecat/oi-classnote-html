@@ -39,7 +39,7 @@ python scripts/bootstrap.py --root .      # 纪要→图件→题面卡→figure
 ```
 
 它替代了下面第 1~4 步的全部机械活，**图也自动搬进题卡**；跑完读 `.build/brief.md`
-（每题都带着纪要原文，纪要与题号的对应已经替你做好）就能动笔。
+（每题都带着纪要原文、纪要与题号的对应、以及从纪要里摘出的**易错候选**）就能动笔。
 
 它会打印**预填了几张卡、多少字**（题意 / 思路 / 易错点、图注、`qtag`、首屏 sub、
 摘要）。看到 `预填 0 张卡` 就是 typ 的小节名没被认出来——先跑
@@ -93,7 +93,7 @@ oi-classnote-html/
 ├── SKILL.md                          主流程（9 步 + 四条硬约束）
 ├── README.md                         怎么用（本文件）
 ├── CHANGELOG.md                      迭代历史：每轮修掉哪些静默缺陷、判据怎么加、实测账
-├── skill.json                        元数据（v2.9.4）
+├── skill.json                        元数据（v2.9.5）
 ├── references/
 │   ├── typst-notes-format.md         typ 语法、oiAssist 标记块、classnote 版式
 │   ├── html-structure.md             DOM 约定、组件清单、校验判据

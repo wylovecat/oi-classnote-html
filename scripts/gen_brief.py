@@ -309,6 +309,65 @@ def suggest(figs, questions):
     return figs
 
 
+# 「易错候选」的线索词：纪要里老师讲「这里容易错 / 注意边界 / 数组开小」时，
+# 那句话往往就是一条易错点的原话。v15.5：在 brief 里按题摘出来，
+# 人就不用把 1400 字纪要再扫一遍去找「哪句是在说坑」。
+STRONG_PAT = re.compile(
+    r'容易错|易错|写错|会错|错了|写反|漏掉|漏了|忘了|别忘了|越界|溢出|'
+    r'死循环|多测|初始化|非法|不合法|开小|坑|\bRE\b|\bTLE\b|\bWA\b')
+WEAK_PAT = re.compile(r'注意|小心|记得')
+# 「注意」单独出现多半是前提（「注意这里的序列是非负的」），不是易错点；
+# 只有它和「边界 / 错 / 坑 / 别 / 小心」同时出现时才当候选（v15.5 实测：
+# 只看线索词会把「左端点可以二分找边界」这种正常叙述也捡进来）。
+WEAK_OK = re.compile(r'边界|错|坑|别|小心')
+
+
+def _cue_score(sent):
+    strong = len(STRONG_PAT.findall(sent))
+    weak = len(WEAK_PAT.findall(sent))
+    if strong:
+        return 2 * strong + weak
+    if weak and WEAK_OK.search(sent):
+        return weak
+    return 0
+
+
+def warn_candidates(sections, questions, limit=3):
+    """从纪要的小节里捡「像易错点」的句子 → {题号: [句子, …]}。
+
+    只捡**陈述句**（长度 ≥ 12、命中线索词），按线索强度排序、去重，每题最多 3 条。
+    它只是候选：句子是老师口头讲的，未必是「错在哪 + 怎么发现」，
+    但比让人从 1400 字里自己找省时间。typ 里已经有 `#warn` 的题不再给候选。
+    """
+    by_q = {}
+    for sec in sections:
+        q = sec.get('q')
+        if not q:
+            continue
+        for sent in re.split(r'(?<=[。！？；])', sec.get('text') or ''):
+            sent = re.sub(r'\s+', ' ', sent).strip()
+            if len(sent) < 12:
+                continue
+            score = _cue_score(sent)
+            if not score:
+                continue
+            by_q.setdefault(q, []).append((score, sent))
+    out = {}
+    for q, items in by_q.items():
+        seen, picked = set(), []
+        for _score, sent in sorted(items, key=lambda x: -x[0]):
+            key = re.sub(r'\s+', '', sent)[:40]
+            if key in seen:
+                continue
+            seen.add(key)
+            picked.append(sent.rstrip('。； '))
+            if len(picked) >= limit:
+                break
+        if picked:
+            out[q] = picked
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default='.')
@@ -431,13 +490,15 @@ def main():
     # 名字没匹配上但已归位的不算缺口（`--auto` 按纪要小节归位）。
     # `f['q']` 是 (题号, 分) 二元组，`(None, 0)` 是**真值**，判空要用 [0]（实测踩到）。
     if not typst_html.parse_lesson(typ):
-        gaps.append('typ 里没解析出「思路分析」——这一讲的正文得自己写，'
-                    '或检查小节标题是否为 `=== 思路分析`')
+        gaps.append('typ 里没解析出「思路」小节——这一讲的正文得自己写，'
+                    '或检查小节标题（`思路分析` / `关键思路` / `思路` 都认；'
+                    '`selftest.py --prefill` 可确认解析器没退化）')
 
     # ---- 每题：纪要原文（省掉「再读一遍 40 KB 纪要」）----
     if recaps and not a.no_prose:
         secs_all = assign_sections(recap_sections(read(recaps[-1])), info['questions'])
         placed = placed_figures(root, bdir)      # figure id -> 题号（页面上的事实）
+        warn_cand = warn_candidates(secs_all, info['questions'])
         by_q = {}
         for sec in secs_all:
             if sec['q'] and sec['text']:
@@ -484,6 +545,13 @@ def main():
                 body = body[:a.prose_budget].rstrip() + ' …（截断）'
             L.append(body)
             L.append('')
+            # typ 里已有 #warn 的题不用候选：那一格已经预填好了（v15.5）
+            cands = [] if pre.get(q, {}).get('warns') else warn_cand.get(q, [])
+            if cands:
+                L.append('**易错候选**（纪要原话；改写成「会怎么错 + 怎么发现」，'
+                         '每题 2~4 条）')
+                L.extend('- %s' % c for c in cands)
+                L.append('')
 
     L.append('## 缺口（动笔前先看这一节）')
     L.append('')
@@ -502,13 +570,22 @@ def main():
     L.append('| 分钟 | 做什么 |')
     L.append('| --- | --- |')
     L.append('| 0–1 | 读这一页；`iterate.py --fast` 确认骨架能构建 |')
-    L.append('| 1–6 | `typ-draft.typ` 里已有每题的 `=== 思路分析` 草稿'
-             '（纪要原文转的），贴进 typ 后**改语气**、补 `#tip` / `#warn` |')
-    L.append('| 6–7 | 首屏 sub、各 PART 副标题（`scaffold` 生成的是 TODO） |')
-    L.append('| 7–8 | 题面卡的「任务」行（typ 里 `*目的*：…` 有就自动搬了，没有自己写） |')
-    L.append('| 8–9 | `iterate.py`：build/verify/浏览器层/**图件与屏幕联系图**，按红项改 |')
-    L.append('| 9–10 | `typst compile` 回写 typ；`selftest.py --root` 收尾 |')
+    L.append('| 1–2 | 核对 `scaffold` 的预填：题意 / 思路 / 图注 / `qtag` / 首屏 sub '
+             '都摘自 typ 与纪要，按课堂语气改一眼 |')
+    L.append('| 2–5 | 写易错点：用上面的「易错候选」，每题 2~4 条，'
+             '写成「会怎么错 + 怎么发现」 |')
+    L.append('| 5–6 | 缺正文的题贴 `typ-draft.typ` 里的草稿（有预填的题不需要） |')
+    L.append('| 6–8 | `iterate.py`：build/verify/浏览器层/**图件与屏幕联系图**，按红项改 |')
+    L.append('| 8–10 | `typst compile` 回写 typ；`selftest.py --root` 收尾 |')
     L.append('')
+
+    n_cand = 0
+    if recaps and not a.no_prose:
+        n_cand = sum(1 for q, _, _ in info['questions']
+                     if not pre.get(q, {}).get('warns') and warn_cand.get(q))
+    if n_cand:
+        print('  易错候选 %d 题（brief 里按题列出，改写成「会怎么错 + 怎么发现」）'
+              % n_cand)
 
     out = a.out or os.path.join(bdir, 'brief.md')
     os.makedirs(os.path.dirname(os.path.abspath(out)) or '.', exist_ok=True)

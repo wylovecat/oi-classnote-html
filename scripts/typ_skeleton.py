@@ -43,6 +43,17 @@ CODE_MARK = re.compile(r'^// >>>\s*.*?oiAssist:note:code:(\S+)\s*$')
 # gen_plan 报告「内容提要 缺题面卡」，两条都是凭空制造的缺口。
 QID = re.compile(r'[A-Za-z]+\d{3,4}[A-Za-z0-9]*')
 
+# `= 作业布置` 里的 `== A0912 跳高比赛2（作业提示）` 是**布置清单里的提示**，
+# 不是课堂讲评的题卡：它没有板书图、没有 AC 代码、也不该有题面卡。
+# 早期实现一律当题目，于是成品里多出两张「缺题面卡 + 全 TODO」的空卡，
+# 而 verify 还会要求它们存在（期望值也来自这里，所以「一致地错」）。
+# 现在：这些二级标题降级为小节，正文照原样排进 PART（见 typst_html.parse_sections）。
+HINT_PARTS = ('作业布置', '作业安排')
+
+
+def _is_hint_part(part):
+    return any(h in (part or '') for h in HINT_PARTS)
+
 
 def _is_comment(line: str) -> bool:
     return line.lstrip().startswith('//')
@@ -80,7 +91,7 @@ def parse(typ_text: str) -> dict:
         if m2:
             qid, qname = m2.group(1), m2.group(2).strip()
             mq = QID.search(qid)
-            if mq:
+            if mq and not _is_hint_part(cur_part):
                 # `== 【拓展】A1424 货车运输` 这种前缀里的题号才是真题号，
                 # 用它做 id / 锚点，前缀只算标题的一部分。
                 qid = mq.group(0)
