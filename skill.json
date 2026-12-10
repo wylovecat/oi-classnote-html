@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.7",
+  "version": "2.9.8",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -25,6 +25,7 @@
       "references/pitfalls.md"
     ],
     "scripts": [
+      "scripts/set_warns.py",
       "scripts/gen_typ_back.py",
       "scripts/rehearse.py",
       "scripts/_console.py",
@@ -81,6 +82,16 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.8",
+      "notes": [
+        "v15.8 目标：把「一题一次编辑」换成「一次写完整讲」。写 5 道题的易错点原来要 5 次编辑调用（5 轮模型往返），内容本可以在一次回复里想好——缺的是批量入口",
+        "新增 scripts/set_warns.py：--check 报告每题状态（typ 已有 / 草稿 / 待写 / 成品）；--file/--stdin 收一份 `## A1234` 分题的 Markdown，一次写进所有题卡（条目用 <br> 连接，html 转义）；typ 已有 #warn 的题跳过；找不到卡或没有「代码实现」小节可插时点名报告",
+        "轮数账（5 题一讲）：5 次编辑 + 1 次校验 = 6 轮 → 1 次写 Markdown + 1 次 set_warns + 1 次校验 = 3 轮，按每轮 20~40 s 算是 1~2 分钟",
+        "rehearse 改为调用 set_warns --stdin（不再在测试脚本里做正则手术，等于每轮都测这个入口）；新增断言「set_warns 批量写入」",
+        "SKILL 的 10 分钟表与「写易错点」段同步；pitfalls 新增 D30（轮数才是墙钟）与一条交付清单"
+      ]
+    },
     {
       "version": "2.9.7",
       "notes": [

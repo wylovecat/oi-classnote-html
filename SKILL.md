@@ -107,7 +107,7 @@ browser_check → screen_preview 串成一条，失败即停。
 | 铺场 | `bootstrap.py`（抓纪要→抽图→题面卡→figure.css→骨架→brief 六合一） | **1.0 s** |
 | 读材料 | 只读 `.build/brief.md`（60 行，取代 typ/转写/纪要三份长文；每题附纪要原文与**易错候选**） | 1–2 min |
 | 搬图 | `place_figures.py` + 一张映射表（brief 的「所在小节」列就是依据） | 1–2 min |
-| 短文本 | 只剩「易错点」：`scaffold` 会先用纪要候选填空成 **草稿**（`易错点 · 草稿`），人改写成 ①②③；`qtag` / 首屏 sub / 摘要已预填 | ~1 min |
+| 短文本 | 只剩「易错点」：`scaffold` 先填成 **草稿**，用 `set_warns.py` **一次写完整讲**（别再一题一次编辑）；`qtag` / 首屏 sub / 摘要已预填 | ~1 min |
 | 收尾 | `iterate.py`（含浏览器层与联系图）+ 按红项改 | 1–2 min |
 | 回写 | `typst compile` | 1 min |
 
@@ -464,6 +464,16 @@ v15.2 之后没有立刻加功能，而是把仓库里能摸到的 **19 份真�
 | `#tip` / `#note` 被当易错点摘走，整段讲解从正文消失 | 只有 `#warn` 算易错点，tip/note 留在原位 | 算法四第 11 讲 A0612：0 → 1200 字 |
 | 空 `#tip[\n\n]` 生成空提示框、`// <<< audio-sync:` 排进页面 | 空白 callout 整块删、`//` 行不进正文 | 三张卡干净 |
 | `qtag` / 首屏 sub / 摘要固定 `TODO` | 从纪要小节标题、typ 的 `学习目标/知识纲要` 预填 | 同一讲 TODO **18 行 → 5 行**（图归位后 **3 行**，只剩易错点） |
+
+**写易错点：一次写完，不要一题一次编辑**（v15.8）：
+
+```bash
+python scripts/set_warns.py --root . --check        # typ 已有 / 草稿 / 待写 / 成品
+cat warns.md | python scripts/set_warns.py --root . --stdin
+```
+
+`warns.md` 用 `## A1234` 分题、下面每行一条。5 道题从「5 次编辑」变成
+「1 次写 + 1 次写盘」，少 3 轮模型往返——轮数才是墙钟。
 
 **草稿是中间态，不是成品**（v15.7）：`scaffold` 会把纪要里「像坑」的句子填成
 `易错点 · 草稿`，`verify.py` 有一条硬判据「正文无『草稿』字样」；

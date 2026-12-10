@@ -54,10 +54,11 @@ FILL_WARNS = {
 }
 
 
-def run(cmd, cwd, timeout=300):
+def run(cmd, cwd, timeout=300, stdin_text=None):
     t0 = time.time()
     p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE,
-                       stderr=subprocess.STDOUT, timeout=timeout)
+                       stderr=subprocess.STDOUT, timeout=timeout,
+                       input=(stdin_text.encode('utf-8') if stdin_text else None))
     out = p.stdout.decode('utf-8', 'replace')
     return p.returncode, out, time.time() - t0
 
@@ -80,43 +81,16 @@ def prepare(root):
     return lesson
 
 
-def fill_warns(lesson):
-    """把「待写 / 草稿」的易错点换成最终文案（模拟人改写那一步）。
+def fill_warns(lesson, py):
+    """模拟人改写易错点：一次把几题的最终文案交给 `set_warns.py`（v15.8）。
 
-    scaffold 现在会先用纪要里的候选句预填成 `<span class="ico">易错点 · 草稿</span>`，
-    所以这里两种起点都要处理：TODO 占位、或草稿 callout。
+    以前这里是在测试脚本里做正则手术——那等于绕开了真正的入口。
+    现在走工具本身：`--stdin` 收一份 `## A1234` 的 Markdown，批量写进题卡。
     """
-    filled = 0
-    final = ('<div class="callout warn">\n'
-             '      <span class="ico">易错点</span>\n'
-             '      <span>%s</span>\n'
-             '    </div>')
-    for p in glob.glob(os.path.join(lesson, '.build', 'part*.html')):
-        s = open(p, encoding='utf-8').read()
-        orig = s
-        for qid, text in FILL_WARNS.items():
-            sec = re.search(r'<section class="mod" id="%s">.*?</section>'
-                            % qid.lower(), s, re.S)
-            if not sec:
-                continue
-            block = sec.group(0)
-            new = block
-            # 起点一：草稿 callout（连带那行 prefill 注释一起换掉）
-            m = re.search(r'[ \t]*<div class="callout warn">\s*'
-                          r'<span class="ico">易错点 · 草稿</span>.*?</div>\n?',
-                          new, re.S)
-            if m:
-                new = new[:m.start()] + (final % text) + '\n' + new[m.end():]
-            else:
-                # 起点二：TODO 占位
-                new = re.sub(r'<span>TODO 易错点[^<]*</span>',
-                             '<span>%s</span>' % text, new, count=1)
-            if new != block:
-                filled += 1
-                s = s[:sec.start()] + new + s[sec.end():]
-        if s != orig:
-            open(p, 'w', encoding='utf-8').write(s)
-    return filled
+    md = '\n\n'.join('## %s\n%s' % (q, t) for q, t in FILL_WARNS.items())
+    rc, out, dt = run([py, os.path.join(HERE, 'set_warns.py'),
+                       '--root', '.', '--stdin'], lesson, stdin_text=md)
+    return field(r'写入 (\d+) 题', out, 0, int), out, dt
 
 
 def main():
@@ -161,9 +135,9 @@ def main():
     # 「易错点草稿：N 张卡」那一行到不了这里（v15.7 实测）。
     n_draft = sum(open(p, encoding='utf-8').read().count('易错点 · 草稿')
                   for p in glob.glob(os.path.join(lesson, '.build', 'part*.html')))
-    n_fill = fill_warns(lesson)
-    print('  写易错点    %s   草稿 %d 张卡 → 改写/代填 %d 张（模拟人写 2~4 条）'
-          % ('  —  ', n_draft, n_fill))
+    n_fill, _fill_out, dt_fill = fill_warns(lesson, py)
+    print('  写易错点    %5.2f s   草稿 %d 张卡 → set_warns 写入 %d 题'
+          % (dt_fill, n_draft, n_fill))
 
     args = [py, os.path.join(HERE, 'iterate.py')]
     if not a.full:
@@ -232,6 +206,7 @@ def main():
         ('易错候选 ≥ %d 题' % WARN_CAND_MIN, n_cand_q >= WARN_CAND_MIN,
          '%d 题' % n_cand_q),
         ('易错点草稿已预填', n_draft >= 1, '%d 张卡' % n_draft),
+        ('set_warns 批量写入', n_fill >= 1, '%d 题' % n_fill),
         ('作业提示按小节渲染', hint_ok, '不算题卡'),
         ('易错点写回 typ', wrote, '%d 题' % n_back),
         ('回写内容出现在重建后的页面', round_trip, ''),

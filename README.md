@@ -93,7 +93,7 @@ oi-classnote-html/
 ├── SKILL.md                          主流程（9 步 + 四条硬约束）
 ├── README.md                         怎么用（本文件）
 ├── CHANGELOG.md                      迭代历史：每轮修掉哪些静默缺陷、判据怎么加、实测账
-├── skill.json                        元数据（v2.9.7）
+├── skill.json                        元数据（v2.9.8）
 ├── references/
 │   ├── typst-notes-format.md         typ 语法、oiAssist 标记块、classnote 版式
 │   ├── html-structure.md             DOM 约定、组件清单、校验判据
@@ -117,6 +117,7 @@ oi-classnote-html/
 │   ├── selftest.py                   ★ 跨讲次自检：typ 骨架 + 历史产物；`--prefill` 跑解析回归用例
 │   ├── rehearse.py                   ★ 合成讲次复演：铺场→代填易错点→回写→重建，打印预填/耗时账
 │   ├── gen_typ_back.py               ★ v15.6：页面里的易错点 → typ 的 #warn（备份 + 跳过已有）
+│   ├── set_warns.py                  ★ v15.8：一份 Markdown 一次写完整讲的易错点（--check 看状态）
 │   ├── build.py                      配置驱动组装；漏图 exit(1)
 │   ├── cpp_highlight.py              C++ 着色，复刻 typst 配色
 │   ├── iterate.py                    ★ 一条命令：build→verify→browser→联系图（--pdf 才导 PDF）
