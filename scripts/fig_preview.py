@@ -45,6 +45,8 @@ except SystemExit:
 except Exception:
     pass
 
+import _pagewait  # noqa: E402 —— 等图片解码/字体就位，**带超时**（v15.33）
+
 
 def find_html(root):
     """默认取本讲产物：`*课堂笔记*.html`（也认 `课堂笔记_合并版.html`）。
@@ -90,22 +92,27 @@ CHECK_JS = r"""
           b.bottom > r.bottom + 2 || b.top < r.top - 2) spill++;
     }
     // ② 文本**重叠**：两个都有文字的兄弟，矩形交叠超过小的那个 40% → 字叠字
-    const texts = [...f.querySelectorAll('*')].filter(el => {
+    // 与 browser_check 的 `图件内文字不互相压住` 同一套口径（v15.33 对齐）：
+    //   · 用 **文本 Range** 而不是元素盒子：`<i>` 之类可能被撑成 67px 宽，
+    //     盒子和隔壁的 `H=5` 重叠，而字形离得远（真实讲次实测的假阳性）；
+    //   · 按**行**取矩形（`getClientRects()`），丢掉 <8px 的碎片：整段包围盒
+    //     会把折成两行的文字罩到右边邻居头上（3/16 份历史产物踩过）。
+    const rects = [];
+    [...f.querySelectorAll('*')].filter(el => {
       const s = getComputedStyle(el);
       return s.display !== 'none' && el.children.length === 0 &&
-             (el.textContent || '').trim().length >= 1;
-    }).slice(0, 240).map(el => {
-      // 用 **文本 Range** 而不是元素的盒子：`<i>` 之类可能被撑成 67px 宽，
-      // 盒子和隔壁的 `H=5` 重叠，但字形其实离得远（真实讲次实测的假阳性）。
+             (el.textContent || '').trim().length >= 1 && !el.closest('svg');
+    }).slice(0, 240).forEach(el => {
       const rg = document.createRange();
       rg.selectNodeContents(el);
-      const r = rg.getBoundingClientRect();
-      return (r.width > 0 ? r : el.getBoundingClientRect());
+      [...rg.getClientRects()].filter(r => r.width >= 8 && r.height >= 8)
+        .forEach(r => rects.push([el, r]));
     });
     let overlap = 0;
-    for (let a = 0; a < texts.length; a++) {
-      for (let b2 = a + 1; b2 < texts.length; b2++) {
-        const A = texts[a], B = texts[b2];
+    for (let a = 0; a < rects.length; a++) {
+      for (let b2 = a + 1; b2 < rects.length; b2++) {
+        if (rects[a][0] === rects[b2][0]) continue;      // 同一段字的不同行
+        const A = rects[a][1], B = rects[b2][1];
         const w = Math.min(A.right, B.right) - Math.max(A.left, B.left);
         const h = Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top);
         if (w > 3 && h > 3 && (w * h) > 0.4 * Math.min(A.width * A.height, B.width * B.height)) overlap++;
@@ -230,11 +237,9 @@ def main():
         errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.goto(url, wait_until='load')
-        # 图件里可能有 SVG 依赖字体度量：等字体与图片解码，别用固定 sleep
-        pg.evaluate('''async () => {
-          await document.fonts.ready;
-          await Promise.all([...document.images].map(i => i.decode().catch(()=>{})));
-        }''')
+        # 图件里可能有 SVG 依赖字体度量：等字体与图片解码，别用固定 sleep。
+        # v15.33：带超时（懒加载图永不解码 → 原写法会挂死）。
+        _pagewait.wait_ready(pg)
         # details 里的板书图不参与（那是照片，不是要看的图件）
         info = pg.evaluate(CHECK_JS)
         want = [x for x in info if not a.only or x['id'] in set(a.only.split(','))]

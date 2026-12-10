@@ -204,6 +204,21 @@ def main():
         if not pdf_ok:
             print('\n'.join(out_pdf.splitlines()[-10:]))
 
+    # 浏览器层的两条几何判据（窄屏塌陷 / 字叠字）要证明自己**真的会红**：
+    # 它们算的是浏览器里的矩形，静态用例覆盖不了，只能拿 `bench/geom/` 的
+    # 两份夹具跑 `browser_check --selfcheck`（好页面判绿、坏页面必须红）。
+    # 顺带也覆盖 `_pagewait` 的超时：good.html 里有一张首屏之外的懒加载图，
+    # 没有超时上限时那一步会**永不返回**（v15.33 实测卡 25 分钟）。
+    bc_self = None
+    if a.full:
+        rc_bs, out_bs, dt_bs = run([py, os.path.join(HERE, 'browser_check.py'),
+                                    '--selfcheck'], SKILL, timeout=300)
+        bc_self = rc_bs == 0 and '反向测试按预期' in out_bs
+        print('  浏览器判据  %5.2f s   %s' % (dt_bs, '✓ 坏页面变红 / 好页面判绿'
+                                          if bc_self else '✗ 见下'))
+        if not bc_self:
+            print('\n'.join(out_bs.splitlines()[-12:]))
+
     # 回写的内容要真的出现在**从 typ 重建**的页面上：只写进 typ、页面没变，
     # 等于「回写了一半」（比如插到了别的小节、或转义把文字吃掉了）。
     page2 = ''
@@ -401,6 +416,8 @@ def main():
          typst_ok if typst_ok is not None else True,
          '' if typst_ok is not None else '（未装 typst，跳过）'),
         ('构建与校验全绿', ok, ''),
+        ('浏览器判据反向测试', bc_self if bc_self is not None else True,
+         '' if bc_self is not None else '（未要求，跳过）'),
         ('打印路径可导出（--pdf）', pdf_ok if pdf_ok is not None else True,
          '' if pdf_ok is not None else '（未要求，跳过）'),
         ('无图纪要也能跑通', figless_ok if figless_ok is not None else True,

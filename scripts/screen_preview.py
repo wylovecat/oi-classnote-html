@@ -47,9 +47,9 @@ PDF 只在「确实有人要打印」时才导出（`iterate.py --pdf`），那�
 """
 import argparse
 import os
+import sys
 
 from PIL import Image
-from playwright.sync_api import sync_playwright
 
 try:                                   # Windows 控制台默认 GBK：print("✓") 会把整条判据带崩
     import _console; _console.utf8()    # noqa: E402 —— 见 _console.py 的说明
@@ -65,6 +65,14 @@ except SystemExit:
 except Exception as _e:      # _deps 自己出问题时别把脚本一起带崩
     print('! _deps 自检异常：%s' % _e)
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _pagewait  # noqa: E402 —— 等图片解码/字体就位，**带超时**（v15.33）
+
+# playwright 放在 `_deps.ensure()` 之后导入：ensure() 可能 `os.execv` 换解释器，
+# 顶部导入会在换之前就 ModuleNotFoundError（v15.33，browser_check 同因）。
+from playwright.sync_api import sync_playwright  # noqa: E402
+
 
 def _shoot(url, width, tile, full):
     """自己启动浏览器截一张全页图（**没有** browser_check 的截图可复用时走这条）。"""
@@ -72,10 +80,10 @@ def _shoot(url, width, tile, full):
         b = p.chromium.launch()
         pg = b.new_page(viewport={'width': width, 'height': tile})
         pg.goto(url, wait_until='load')
-        # 给图片解码与字体留时间：板书是内联 base64，解码要几十毫秒
-        pg.wait_for_timeout(250)
-        pg.evaluate("""() => Promise.all(
-            [...document.images].map(i => i.decode().catch(() => {})))""")
+        # 给图片解码与字体留时间：板书是内联 base64，解码要几十毫秒。
+        # v15.33：改用带超时的 _pagewait——懒加载图不会自己解码，`decode()`
+        # 对它们永不 settle，整段 evaluate 会挂死。
+        _pagewait.wait_ready(pg)
         h = pg.evaluate('document.documentElement.scrollHeight')
         # **一次全页截图，再用 PIL 裁成屏**，不要逐屏滚动截。
         # 逐屏方案实测 6.5 s（21 屏 × 50 ms 滚动等待 + 21 次编码），

@@ -78,6 +78,9 @@ except Exception as _e:      # _deps 自己出问题时别把脚本一起带崩
     print('! _deps 自检异常：%s' % _e)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _pagewait  # noqa: E402 —— 等图片解码/字体就位，**带超时**（v15.33）
+
 PY = sys.executable
 # 进程复用开关：默认开；出怪问题时用 --no-inproc / CNOTE_NO_INPROC=1 退回旧行为
 _NO_INPROC = os.environ.get('CNOTE_NO_INPROC', '') not in ('', '0', 'false')
@@ -255,9 +258,9 @@ def _screen_pages(root, out_html, port, specs, outdir, width, dpi):
         b = p.chromium.launch()
         pg = b.new_page(viewport={'width': width, 'height': tile})
         pg.goto(url, wait_until='load')
-        pg.wait_for_timeout(300)
-        pg.evaluate("""() => Promise.all(
-            [...document.images].map(i => i.decode().catch(() => {})))""")
+        # v15.33：带超时的等待。懒加载图不进视口就永不解码，`decode()` 永不 settle
+        # → 整段 evaluate 挂死（真实产物实测卡 25 分钟）。_pagewait 先叫醒懒加载。
+        _pagewait.wait_ready(pg)
         for spec in specs.split(','):
             try:
                 i = int(spec.strip())

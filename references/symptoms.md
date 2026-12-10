@@ -22,6 +22,10 @@
 | 少一张 `-p2.png` | 手工维护图片清单 | 用 `build.py`，漏图 exit(1) |
 | 校验「通过」但换课就废 | 判据写死了题数/图数 | 用 `verify.py`，从 typ 推导 |
 | Demo 数字与图不符 | 纪要预置答案数组抄错 | 按边表现算，别抄结果 |
+| `browser_check` 长时间没任何输出（不报错、CPU 接近 0） | `loading="lazy"` 的图不进视口就永不解码，`img.decode()` 永不 settle | 用 `_pagewait.wait_ready`（先切 eager + 4 s 上限）；v15.33 起五个脚本都走它（C48） |
+| `rehearse --full` 报 `browser_check` 0.08 s 失败在 `import playwright` | 依赖导入排在 `_deps.ensure()` 之前，换解释器还没发生就先抛 | 把依赖导入挪到 `ensure()` 之后（C48） |
+| 手机上（390px）图件挤成一竖条 / 字压在一起，桌面版正常 | 图件里的 `@media(max-width:480px)` 把某列压到 100%，剩下的列被挤成一条 | `lesson.css` 里带 `figure.dv ` 前缀重排（`lesson.css` 排在 `figure.css` 之前，同特异度压不过去）；`browser_check` 第 8 组会报（C49） |
+| `browser_check` 报「图件内文字不互相压住」，截图却看不出重叠 | 判据量的是整段文字的包围盒，折行的段落把右列「罩」进来了 | 按行取 `Range.getClientRects()`，丢 <8px 碎片（C49，v15.33 已修） |
 | 图片 `naturalWidth` 全是 0 | 无头浏览器没 resize，`innerWidth=0` | 先 `browser_resize` 再测 |
 | 长代码块前出现半空页 | 整块 `break-inside: avoid` | 长块加 `.long` 允许跨页 |
 | 板书图打印成黑底 | RGBA 透明通道被 `convert('RGB')` 压黑 | 先垫白底再合成 |

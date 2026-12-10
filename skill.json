@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.32",
+  "version": "2.9.33",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -90,6 +90,18 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.33",
+      "notes": [
+        "scripts/_pagewait.py 新增：等「图片解码 + 字体就位」的唯一实现，**带超时**。根因：`loading=\"lazy\"` 的图不进视口就永不解码，`img.decode()` 的 Promise 既不 resolve 也不 reject，`.catch()` 救不回来 → `page.evaluate` 挂死。实测历史产物（8 张懒加载板书图）单跑 browser_check **25 分钟无输出**。改法：先就地切 eager，再 Promise.race(4 s)，返回 {timeout,lazy,undecoded} 由调用方判红/提示",
+        "browser_check / iterate / screen_preview / fig_preview / to_pdf 五处重复的等待代码统一走 _pagewait（原来五份一模一样，同一个坑在五处同时存在，与 C35 同族）；to_pdf 的 PREP_JS 也补了 8 s / 4 s 两道上限",
+        "browser_check.py 与 screen_preview.py 的 `import playwright` 从文件顶部挪到 `_deps.ensure()` 之后：缺依赖的机器上先抛 ModuleNotFoundError，ensure() 的 os.execv 换解释器轮不上。实测 rehearse --full 用裸解释器起子进程，0.08 s 死在 import。规则：入口会换解释器的脚本，依赖导入必须排在 ensure() 之后",
+        "browser_check 新增第 8 组两条窄屏图件判据（跟着 `移动 390` 跑）：① 图件子元素不压出图框（参照 figure.dv 边框，跳过 svg 内部 / 滚动容器 / inline / absolute）；② 图件内文字不互相压住（按**行**取 Range.getClientRects()、丢 <8px 碎片、交叠 > 小矩形 40%）。来由：算法四第 10 讲在 390px 上双指针图被压成一竖条、选书图人卡文字互压，而 verify / browser_check / fig_preview 全绿、桌面版完全正常",
+        "校准拿仓库 16 份历史产物 × 1280/390 各跑一遍：压出图框 0/16 命中（不常响）；文字重叠最初 4/16，其中 3 份是**判据自己的假阳性**——整段包围盒把折成两行的文字罩到了右列，改成按行取矩形后 0/16；fig_preview 第 ② 条同步换成同一口径",
+        "browser_check --selfcheck 新增：bench/geom/{good,bad}.html 一对夹具，必须「坏的变红、好的判绿」，超时也判红（超时本身说明有东西把判据挂死了）。rehearse --full 钉了一条 `浏览器判据反向测试`",
+        "docs：pitfalls 新增 C48（decode 永不 settle / 导入顺序）与 C49（桌面全绿的图件在 390 可能已塌成一条）+ 验证清单两条；symptoms 新增 4 行；SKILL 新增 v15.33 段、判据表 2 行、参考文件 2 条"
+      ]
+    },
     {
       "version": "2.9.32",
       "notes": [

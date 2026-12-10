@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<title>图件几何反向用例</title>
+<style>
+  .page{max-width:600px;width:100%;margin:0 auto;font:14px/1.7 system-ui,sans-serif}
+  figure.dv{border:1px solid #ccc;border-radius:10px;padding:10px;margin:12px 0}
+  .row{display:flex;gap:8px}
+  .chip{flex:none;width:40px;height:40px;border:1px solid #333;border-radius:8px;
+        display:flex;align-items:center;justify-content:center}
+  .txt{background:#eef;padding:2px 4px;margin:0}
+</style></head><body><div class="page">
+
+<figure class="dv" data-visual-id="bad-fig" data-visual-title="坏：子元素压出图框 + 字叠字">
+  <div class="row">
+    <span class="chip">3</span><span class="chip">5</span><span class="chip">8</span>
+    <div style="flex:none;width:720px">这一块比图框还宽，会压出图框</div>
+  </div>
+  <p class="txt" style="width:170px">前半段文字后半段文字</p>
+  <p class="txt" style="width:170px;margin-top:-26px">压上来的另一行字</p>
+</figure>
+</div></body></html>

@@ -17,6 +17,10 @@
   5. 没有元素「自己」撑破视口（滚动容器内部不算）
   6. 图件里「有自己底色」的容器，字/底对比度够不够（v13 新增）
   7. 板书图点得开、放得大、关得掉（v15.32 新增，注入件 `assets/zoom.html`）
+  8. 图件内部在窄屏上的两类塌陷：子元素压出图框 / 字叠字（v15.33 新增，跟着
+     `移动 390` 那一组跑；桌面版完全正常，只有 390 看得见）
+  9. 图片解码**有上限**（v15.33）：`loading="lazy"` 的图不进视口就永不解码，
+     `img.decode()` 于是永不 settle——没有超时的话整轮挂死（实测卡 25 分钟）
 
 用法：
     python browser_check.py <url> [--html 算法七_10课堂笔记.html]
@@ -27,13 +31,14 @@
 Demo 的行为断言要按**本讲**的语义写，脚本提供 --demo 钩子文件：
     python browser_check.py <url> --demo .build/check/demos.py
 该文件里定义 `CHECKS = [("名字", callable(page) -> (ok, 说明)), ...]`。
-不传就只跑 1~3、5 四组几何判据，外加第 6 组对比度（不需要本讲语义）。
+不传就只跑几何判据（1~3、5、8）与对比度（6），不需要本讲语义。
+
+判据自己也要能反向测试（C2：没红过一次的判据不算验过）：
+    python browser_check.py --selfcheck     # bench/geom 两份夹具：好页面判绿、坏页面变红
 """
 import argparse
 import os
 import sys
-
-from playwright.sync_api import sync_playwright
 
 try:                                   # Windows 控制台默认 GBK：print("✓") 会把整条判据带崩
     import _console; _console.utf8()    # noqa: E402 —— 见 _console.py 的说明
@@ -42,12 +47,23 @@ except ImportError:                    # 单独拷走某个脚本时退化为无
 
 # v15：依赖自检与解释器透明升级。缺 playwright/pillow 时不再抛裸 traceback，
 # 而是切到 doctor 记录过的解释器（见 _deps.py），切不过去就打印一条能粘的修法。
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
 try:
     import _deps; _deps.ensure(need=('playwright',))
 except SystemExit:
     raise
 except Exception as _e:      # _deps 自己出问题时别把脚本一起带崩
     print('! _deps 自检异常：%s' % _e)
+
+import _pagewait  # noqa: E402 —— 等图片解码/字体就位，**带超时**（v15.33）
+
+# playwright 必须在 `_deps.ensure()` **之后**导入（v15.33）：
+# `ensure()` 会 `os.execv` 换到装齐依赖的解释器，而顶部导入会在换之前就抛
+# `ModuleNotFoundError`——那时医保还没生效。本讲实测：`rehearse --full`
+# 用裸解释器起子进程调它，就是这么 0.08 s 失败在 import 上的。
+from playwright.sync_api import sync_playwright  # noqa: E402
 
 FAILS = []
 WARNS = []
@@ -266,7 +282,7 @@ def geometry(page, label):
     }''')
     check(not wide, '无元素撑破视口（滚动容器内不计）', str(wide))
 
-    # 图件**内部**在窄屏上的两类塌陷（v15.32）。
+    # 图件**内部**在窄屏上的两类塌陷（v15.33）。
     #
     # 为什么不是 `fig_preview`：那个脚本固定 1280 视口（图件按桌面版式截图），
     # 而这两类缺陷**只在窄屏出现**。本讲实测（算法四第 10 讲，390px）：
@@ -320,20 +336,27 @@ def geometry(page, label):
     overl = page.evaluate('''() => {
       const out = [];
       document.querySelectorAll('figure.dv').forEach(f => {
-        const texts = [...f.querySelectorAll('*')].filter(el => {
+        // 按**行**取矩形（`Range.getClientRects()` 每行一个），不是整段一个包围盒：
+        // 一段折成两行的文字，包围盒会横跨两行、把右边那列的邻居「罩」进来——
+        // 旧写法在 3/16 份历史产物上报了这种假阳性（本讲实测：`prime-exp-count`
+        // 的「质因子 2，e=2」与右边式子，其实各在各的行里）。
+        // 再丢掉 <8px 的碎片：那是上标 / 折行残留，不是一段字。
+        const rects = [];
+        [...f.querySelectorAll('*')].filter(el => {
           const s = getComputedStyle(el);
           return s.display !== 'none' && el.children.length === 0 &&
                  (el.textContent || '').trim().length >= 1 && !el.closest('svg');
-        }).slice(0, 240).map(el => {
+        }).slice(0, 240).forEach(el => {
           const rg = document.createRange();
           rg.selectNodeContents(el);
-          const r = rg.getBoundingClientRect();
-          return r.width > 0 ? r : el.getBoundingClientRect();
+          [...rg.getClientRects()].filter(r => r.width >= 8 && r.height >= 8)
+            .forEach(r => rects.push([el, r]));
         });
         let n = 0;
-        for (let a = 0; a < texts.length; a++) {
-          for (let b = a + 1; b < texts.length; b++) {
-            const A = texts[a], B = texts[b];
+        for (let a = 0; a < rects.length; a++) {
+          for (let b = a + 1; b < rects.length; b++) {
+            if (rects[a][0] === rects[b][0]) continue;   // 同一段字的不同行
+            const A = rects[a][1], B = rects[b][1];
             const w = Math.min(A.right, B.right) - Math.max(A.left, B.left);
             const h = Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top);
             if (w > 3 && h > 3 &&
@@ -347,15 +370,70 @@ def geometry(page, label):
     check(not overl, '图件内文字不互相压住', str(overl[:4]))
 
 
+SELFCHECK = [
+    # (相对 bench 的路径, 期望退出码, 必须出现的判据名, 说明)
+    ('geom/good.html', 0, [], '正常图件：一条都不该红'),
+    ('geom/bad.html', 1, ['图件子元素不压出图框', '图件内文字不互相压住'],
+     '子元素压出图框 + 字叠字'),
+]
+
+
+def selfcheck():
+    """反向测试判据自己：拿 `bench/geom/` 的两份夹具跑一遍。
+
+    为什么必须有：这两条判据是「浏览器里算出来的几何」，**没法用静态用例覆盖**，
+    而它们的历史教训正是「判据存在，但从来不对坏页面开火」（C2：
+    校验器没红过一次，就不算验过）。反向用例要同时证明两件事：
+      · 坏页面**必须红**，而且红的正是这两条（不是被别的判据顺带拦住）；
+      · 好页面**必须绿**（否则判据只会误报，早晚被训练成视而不见）。
+    """
+    import subprocess
+    bench = os.path.join(os.path.dirname(HERE), 'bench')
+    bad = []
+    for rel, want_rc, must, why in SELFCHECK:
+        url = 'file://' + os.path.join(bench, rel)
+        try:
+            r = subprocess.run([sys.executable, os.path.abspath(__file__), url],
+                               capture_output=True, text=True, timeout=180)
+        except subprocess.TimeoutExpired:
+            # 超时本身就是一条判据：`_pagewait` 没超时上限时，一个懒加载图
+            # 能把整个脚本挂死 25 分钟（v15.33 实测，真实产物）。
+            print('  %-14s ✗  180 s 超时——有元素/图把判据挂死了' % rel)
+            bad.append(rel)
+            continue
+        out = (r.stdout or '') + (r.stderr or '')
+        ok_rc = (r.returncode == want_rc)
+        missing = [m for m in must if m not in out]
+        ok = ok_rc and not missing
+        print('  %-14s %s  rc=%d（期望 %d）%s'
+              % (rel, '✓' if ok else '✗', r.returncode, want_rc,
+                 '' if not missing else '  缺判据：%s' % missing))
+        if not ok:
+            bad.append(rel)
+            tail = '\n'.join(out.strip().splitlines()[-8:])
+            print(tail)
+    if bad:
+        print('\n✗ 反向测试未通过：%s' % bad)
+        return 1
+    print('\n✓ 反向测试按预期：坏页面变红、好页面判绿')
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('url')
+    ap.add_argument('url', nargs='?', default=None)
+    ap.add_argument('--selfcheck', action='store_true',
+                    help='反向测试判据自己（bench/geom 两份夹具），不需要 url')
     ap.add_argument('--demo', default=None,
                     help='定义本讲 Demo 行为断言的 .py（含 CHECKS 列表）')
     ap.add_argument('--shot', default=None,
                     help='顺手把桌面版全页截到这个路径（.png）。'
                          'screen_preview.py --from-shot 可以直接吃它，省掉第二次启动 chromium')
     a = ap.parse_args()
+    if a.selfcheck:
+        return selfcheck()
+    if not a.url:
+        sys.exit('缺少 url（或用 --selfcheck 反向测试判据自己）')
 
     with sync_playwright() as p:
         b = p.chromium.launch()
@@ -375,11 +453,16 @@ def main():
         # 别用固定 sleep 等「图解码 / 字体就位」：`load` 之后真正的条件就是
         # 这两件事完成。实测固定 400 ms 里 80% 是白等，而慢机器上 400 ms 又不够
         # （v12：改成等真实条件，判据更稳、还快 ~0.3 s）。
-        pg.evaluate("""() => Promise.all([
-            document.fonts.ready,
-            ...[...document.images].map(i => i.decode().catch(() => {}))])""")
-
+        #
+        # v15.33：**必须有超时**。`loading="lazy"` 的图不进视口就永不解码，
+        # `img.decode()` 于是永不 settle——整段 evaluate 挂死，脚本 25 分钟没输出
+        # （真实产物：周日/0830算法四/12 的 8 张懒加载板书图）。_pagewait 里
+        # 先把懒加载叫醒，再套 Promise.race。
+        rd = _pagewait.wait_ready(pg)
         print('=== 0) JS 运行时 ===')
+        check(not rd['timeout'], '图片解码完成（懒加载先叫醒，4 s 上限）',
+              _pagewait.describe(rd))
+
         check(not js_errors, '无 JS 错误',
               '' if not js_errors else js_errors[:2])
 
@@ -397,8 +480,7 @@ def main():
             d = os.path.dirname(os.path.abspath(a.shot))
             if d:
                 os.makedirs(d, exist_ok=True)
-            pg.evaluate("""() => Promise.all(
-                [...document.images].map(i => i.decode().catch(() => {})))""")
+            _pagewait.wait_ready(pg)
             pg.screenshot(path=a.shot, full_page=True)
             print('  （顺带全页截图 → %s）' % a.shot)
 

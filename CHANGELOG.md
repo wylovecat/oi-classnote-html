@@ -104,6 +104,91 @@ Demo 数据与题面不一致、重复 id、Demo 点不动，这五类都不会�
 
 ---
 
+## v15.33：两件「跑在浏览器里」的静默失效
+
+这一轮没有加功能。修的是**判定层自己**的两个洞——它们都不改产物，但会让
+「机器全绿」这件事失去意义。
+
+### ① 懒加载图的 `decode()` 永不 settle：整轮挂死，不报错
+
+拿一份历史产物（`周日/0830算法四/12`，8 张 `loading="lazy"` 的板书图）单跑
+`browser_check.py`，**25 分钟没有任何输出**，最后手工 `pkill`。不是报错、不是超时：
+进程活着，CPU 接近 0，就是不动。
+
+根因是等待写法本身：
+
+```js
+await Promise.all([...document.images].map(i => i.decode().catch(() => {})));
+```
+
+`loading="lazy"` 的图**只要没进过视口就永远不会开始加载**，而对一张没开始加载的图，
+`decode()` 返回的 Promise **既不 resolve 也不 reject**——`.catch()` 救不回来，
+`page.evaluate` 就一直等下去。
+
+| | 改法 |
+| --- | --- |
+| 叫醒 | 先就地 `i.loading = 'eager'`（属性一改，浏览器立刻开始解码） |
+| 兜底 | `Promise.all(decode)` 外面套 `Promise.race(超时 4 s)` |
+| 判读 | 返回 `{timeout, lazy, undecoded}`，`browser_check` 判红、截图脚本只提示 |
+
+做成 `scripts/_pagewait.py` 的原因：这段等待原来抄在**五个**脚本里
+（`browser_check` / `iterate` / `screen_preview` / `fig_preview` / `to_pdf`），
+五份一模一样，同一个坑在五处同时存在（与 C35「同一依赖两条路径各推一遍」同族）。
+
+顺带修了第二个：`browser_check.py` 与 `screen_preview.py` 把
+`from playwright.sync_api import …` 放在**文件顶部**，而 `_deps.ensure()` 在它下面——
+缺依赖的机器上先抛 `ModuleNotFoundError`，`ensure()` 的 `os.execv` 换解释器轮不上。
+实测：`rehearse --full` 用裸解释器起子进程跑 `browser_check --selfcheck`，**0.08 s 死在 import**。
+规则：**入口会换解释器的脚本，依赖导入必须排在 `ensure()` 之后。**
+
+### ② 图件内部的窄屏塌陷：四条判据一条都不管
+
+算法四第 10 讲（本讲）真跑出来的两个缺陷：
+
+- 双指针图在 390px 上，头 / 骑士两串格子被压成**一竖条**，整图高 527px（桌面 221px）；
+- 选书图 5 张人卡里 `A·书1` 的文字**互相压住**（4 对）。
+
+而 `verify` / `browser_check` / `fig_preview` 全绿，**桌面版完全正常**。
+最后是手工把视口切到 390 截图才发现的。原因：`fig_preview` 固定 1280；
+`browser_check` 的 `移动 390` 那组只查「整页横向溢出 / 板书图解码 / SVG 文字越界 /
+元素撑破视口」——图件**自己内部**的挤压与重叠，四条都不管（页面没横向溢出，
+元素也没超出视口）。
+
+新增两条，跟着 `移动 390` 自动跑：
+
+| 判据 | 口径 |
+| --- | --- |
+| 图件子元素不压出图框 | 参照物是 `figure.dv` 的边框（与 SVG 文字那条同一口径）；跳过 svg 内部、滚动容器、`inline`、`absolute` |
+| 图件内文字不互相压住 | 按**行**取 `Range.getClientRects()`、丢 <8px 碎片、交叠 > 小矩形 40% |
+
+**校准（这步不能省）**：拿仓库 **16 份历史产物**在 1280 / 390 各跑一遍。
+压出图框 0/16 命中（只在「剥掉修正」的坏版本上命中 2 个图）——不是常响的警报。
+文字重叠最初 **4/16**，查下来 **3 份是判据自己的假阳性**：一段折成两行的文字，
+整段包围盒横跨两行、把右列「罩」进了重叠区（`prime-exp-count` 的「质因子 2，e=2」
+与右侧式子，其实各在各的行里）。改成**按行**取矩形后 0/16；最后那份真命中
+（`operation-demo` 的 `5` 与 `H=5`）用 <8px 碎片过滤掉。
+`fig_preview` 第 ② 条同步换成同一套口径（原来也是整段包围盒）。
+
+### 判据自己也要能反向测试
+
+`browser_check.py --selfcheck`：`bench/geom/` 放一对夹具
+（`good.html` 正常图件 + 一张首屏之外的懒加载图；`bad.html` 子元素压出图框 + 字叠字），
+必须「坏的变红、好的判绿」，且超时也判红（超时本身就是「有东西把判据挂死了」）。
+`rehearse --full` 里钉了一条 `浏览器判据反向测试`。
+
+### 验证
+
+```
+rehearse --full --pdf --variants   30 项断言全绿，12.33 s
+browser_check --selfcheck          坏页面 rc=1、好页面 rc=0
+16 份历史产物 × browser_check      5 份红，全部是历史产物的真问题
+                                   （3 份缺 zoom 注入件、2 份字底对比度 <2）
+本讲（算法四第 10 讲）              iterate 4.0 s 全绿；剥掉移动端修正后
+                                   两条新判据立即点名 two-pointer-walkthrough / book-scheme-demo
+```
+
+---
+
 ## v15.32：板书图点得开（camera）
 
 ### 问题不在「能不能看」，在「看不清哪一行」

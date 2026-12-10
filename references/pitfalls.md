@@ -2709,6 +2709,73 @@ cat warns.md | python scripts/set_warns.py --root . --stdin
 → `说清状压 DP 的两个硬门槛`）。分句是完整语义，不需要省略号。
 
 
+### C48 `img.decode()` 对懒加载图**永不 settle**：整轮挂死，不报错（v15.33 新增）
+
+**症状**：`browser_check.py` 跑一份历史产物，**25 分钟没有任何输出**，最后手工 `pkill`。
+不是报错、不是超时——进程活着，CPU 几乎为 0，就是不动。
+
+**根因**：等待「图片解码完成」写的是
+
+```js
+await Promise.all([...document.images].map(i => i.decode().catch(() => {})));
+```
+
+而 `loading="lazy"` 的图**只要没进过视口就永远不会开始加载**。对一张没开始加载的图，
+`decode()` 返回的 Promise **既不 resolve 也不 reject**——所以 `.catch()` 救不回来，
+`page.evaluate` 就一直等下去。`verify.py` 的「无 lazy 板书图」是静态判据，它**报了**，
+但浏览器层已经先卡死了（`iterate` 里 verify 排在前面，所以真跑时不会撞上；
+手工单跑 `browser_check` 就会）。
+
+**修法**：`scripts/_pagewait.py`，三件事：
+
+1. 先就地 `i.loading = 'eager'`（属性一改，浏览器立刻开始解码）；
+2. `Promise.all(decode)` 外面套 `Promise.race(超时 4 s)`；
+3. 返回 `{timeout, lazy, undecoded}`，让调用方判红（browser_check）或只提示（截图脚本）。
+
+**为什么做成一个模块**：这段等待原来抄在**五个**脚本里
+（`browser_check` / `iterate` / `screen_preview` / `fig_preview` / `to_pdf`），
+五份一模一样，于是同一个坑在五处同时存在。与 C35「同一个依赖两条路径各推一遍」同族。
+
+**顺带修的第二个坑**：`browser_check.py` 与 `screen_preview.py` 把
+`from playwright.sync_api import ...` 放在**文件顶部**，而 `_deps.ensure()` 在它**下面**——
+缺依赖的机器上，先抛 `ModuleNotFoundError`，`ensure()` 的 `os.execv` 换解释器根本轮不上。
+实测：`rehearse --full` 用裸解释器起子进程调 `browser_check --selfcheck`，0.08 s 就死在 import。
+**凡是「入口会换解释器」的脚本，依赖导入必须排在 `ensure()` 之后。**
+
+
+### C49 桌面版全绿的图件，在 390px 可能已经塌成一条——判据只在 1280 跑（v15.33 新增）
+
+**症状**（算法四第 10 讲，两个真缺陷）：
+
+- 双指针图在手机上，头/骑士两串格子被压成**一竖条**（每行一个），整张图高 527px（桌面 221px）；
+- 选书图 5 张人卡里 `A·书1` 的文字**互相压住**（4 对）。
+
+而 `verify.py` 全绿、`browser_check` 全绿、`fig_preview` 全绿，**桌面版完全正常**。
+这两处最后是**手工把视口切到 390 截图**才发现的。
+
+**根因**：`fig_preview` 固定 1280 视口（图件按桌面版式截图）；`browser_check` 的
+`移动 390` 那一组只查「整页横向溢出」「板书图解码」「SVG 文字越界」「元素撑破视口」——
+**图件自己内部**的挤压与重叠，四条都不管（页面没横向溢出，元素也没超出视口）。
+
+**修法**：`browser_check.geometry()` 新增两条，跟着 `移动 390` 自动跑：
+
+| 判据 | 口径 |
+| --- | --- |
+| 图件子元素不压出图框 | 参照物是 `figure.dv` 的边框（与 SVG 文字那条同一口径）；跳过 svg 内部、滚动容器、`inline` 与 `absolute` |
+| 图件内文字不互相压住 | 按**行**取 `Range.getClientRects()`，丢掉 <8px 碎片，交叠 > 小矩形 40% 才算 |
+
+**校准过程（这步不能省）**：拿仓库 **16 份历史产物**在 1280 / 390 各跑一遍——
+压出图框 0/16 命中（只在「剥掉修正」的坏版本上命中 2 个图），说明不是常响的警报；
+文字重叠最初 4/16 命中，查下来 **3 份是假阳性**：一段折成两行的文字，
+整段包围盒横跨两行、把右边那一列「罩」进了重叠区（`prime-exp-count` 的
+「质因子 2，e=2」与右侧式子，其实各在各的行里）。改成**按行**取矩形后 0/16。
+最后一份真命中（`operation-demo` 的 `5` 与 `H=5`）用 <8px 碎片过滤掉。
+
+**教训**：C25（裸元素比例误报）、C45（量盒子不量字形）之后的第三例——
+**判据的测量口径要跟「人在屏幕上看什么」一致**。一段折行的文字，人看到的是两行，
+包围盒看到的是一块；拿包围盒比，就会持续报警。
+
+
 ## 验证清单（交付前逐条打勾）
 
 - [ ] typ 启用图 = 页面板书图，一张不差
@@ -2796,3 +2863,7 @@ cat warns.md | python scripts/set_warns.py --root . --stdin
 - [ ] 目录顺序与 PART 顺序一致（`scaffold` 自 v15.30 起自动推；没题号重复，也没漏掉无题 PART，见 v15.30）
 - [ ] 公式块 / 图解说明用的是公共层 `.formula` / `.fig-note`，`lesson.css` 里没有它们的副本（见 D15）
 - [ ] 图件里的位格子 / 状态格**写出了 0 和 1**，不是只靠亮暗色区分（见 D11）
+- [ ] `browser_check` 的 `移动 390` 那两组图件判据（压出图框 / 字叠字）没红；红了先看是不是
+      `@media` 把某一列压成了竖排，修法写在 `lesson.css`（带 `figure.dv ` 前缀，见 C49）
+- [ ] 手工单跑 `browser_check` 时**没有卡住**：卡住就是懒加载图的 `decode()` 在等（见 C48，
+      判据里已有 4 s 上限）

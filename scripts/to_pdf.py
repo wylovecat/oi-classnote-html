@@ -104,9 +104,16 @@ def find_chrome():
 PREP_JS = """async () => {
     document.querySelectorAll('img[loading="lazy"]').forEach(i => { i.loading = 'eager'; });
     document.querySelectorAll('details').forEach(d => { d.open = true; });
-    await Promise.all([...document.images].map(i =>
-        i.decode ? i.decode().catch(() => {}) : Promise.resolve()));
-    if (document.fonts && document.fonts.ready) { await document.fonts.ready; }
+    // v15.33：**要超时**。`decode()` 对一张没开始加载的图永不 settle（不 resolve
+    // 也不 reject，`.catch()` 救不回来），整段 evaluate 于是挂死——
+    // 真实产物（8 张懒加载板书图）实测让上一层卡了 25 分钟没输出。
+    const dec = Promise.all([...document.images].map(i =>
+        (i.decode ? i.decode().catch(() => {}) : Promise.resolve())));
+    await Promise.race([dec, new Promise(r => setTimeout(r, 8000))]);
+    if (document.fonts && document.fonts.ready) {
+        await Promise.race([document.fonts.ready.catch(() => {}),
+                            new Promise(r => setTimeout(r, 4000))]);
+    }
     return [...document.images].filter(i => i.complete && i.naturalWidth > 0).length;
 }"""
 

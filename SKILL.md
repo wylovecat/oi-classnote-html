@@ -321,6 +321,8 @@ A11~A14 / C15 / D17）：
 | **CSS 变量引用链不成环** | `verify.py` 第 5 组 | 静态的**成因**：`--a:var(--b)` + `--b:var(--a)` |
 | **`@media all` 条数自检** | `gen_figure_css.py` 末尾 | 生成器的**输出**：条件被压成 `all` 就报，并 `exit 1`（fail-fast） |
 | **图件字/底对比度** | `browser_check.py` 第 6 组 | 浏览器里的**结果**：算出来的颜色对不对（<2 红，2~3 提醒） |
+| **窄屏图件塌陷 / 字叠字** | `browser_check.py` 第 8 组 | 只在 390 出现的那一类：图件被压成一竖条、文字互相压住（桌面版全绿也照抓，C49） |
+| **懒加载图让判据挂死** | `browser_check.py` 第 9 组 + `_pagewait.py` | 等待本身：`decode()` 对懒加载图永不 settle，没有超时上限时整轮不动（C48） |
 
 前两条都是「重跑 regress/selftest 才有底」的类型，第三条要**先看它对好文件开不开火**：
 本讲实测 0 处 < 3（没有假警报），注入 `.fx{background:#12271f;color:#173229}`
@@ -330,7 +332,12 @@ A11~A14 / C15 / D17）：
 python scripts/regress.py 算法六_11课堂笔记.html --typ 课堂笔记.typ   # 9 格全按预期
 python scripts/selftest.py --root ../../笔记                          # 12 讲，含新判据
 python scripts/iterate.py                                             # 含浏览器层对比度
+python scripts/browser_check.py --selfcheck                           # 判据自己：坏页面变红 / 好页面判绿
 ```
+
+最后一条是 v15.33 补的：`browser_check` 的两组判据算的是浏览器里的矩形，
+**静态用例覆盖不了**，只能靠 `bench/geom/` 的一对夹具证明它真的会对坏页开火
+（C2：没红过一次的判据不算验过）。`rehearse --full` 里也钉了同名一条。
 
 `selftest.py` 会因此报出**五份历史产物**「引用链成环」——那是真的：
 它们都用了旧版 `assets/figure.css` 的 `--surface:var(--panel2)` 桥接。
@@ -527,6 +534,34 @@ cat warns.md | python scripts/set_warns.py --root . --stdin
 字面量会踩到注入锚点自己；`pointerdown` 上 `preventDefault()` 会连 `dblclick`
 一起吞掉（双击放大静默失效）；`setPointerCapture` 会把 `pointerup` 重定向到容器，
 于是「点一下图就被关掉」——所以关闭判定用**按下点坐标 + 位图实际矩形**。
+
+### v15.33：两件「跑在浏览器里」的静默失效
+
+这一轮没有加功能，修的是**判定层自己的两个洞**——它们都不影响产物，但会让
+「机器全绿」失去意义。
+
+**① 懒加载图的 `decode()` 永不 settle，整轮挂死。** 等待「图片解码完成」的五处
+脚本都写着 `Promise.all([...images].map(i => i.decode().catch(() => {})))`，
+而 `loading="lazy"` 的图不进视口就不开始加载，对它的 `decode()` **既不 resolve
+也不 reject**——`.catch()` 救不回来，`page.evaluate` 一直等。实测：拿一份带 8 张
+懒加载板书图的历史产物单跑 `browser_check`，**25 分钟无输出**，最后手工 `pkill`。
+现在统一走 `scripts/_pagewait.py`：先就地切 `eager`，再 `Promise.race(4 s)`，
+返回 `{timeout, lazy, undecoded}` 让各脚本自己判红或只提示。
+顺带修了 `browser_check` / `screen_preview` 把 `import playwright` 排在
+`_deps.ensure()` **之前**的问题——缺依赖的机器上，换解释器还没发生就先
+`ModuleNotFoundError`（`rehearse --full` 实测 0.08 s 死在 import）。
+
+**② 图件内部的窄屏塌陷，四条判据全不管。** `图件子元素压出图框` 与
+`图件内文字不互相压住` 现在跟着 `移动 390` 一起跑。为什么必须由机器判：
+本讲那两个缺陷（双指针图压成一竖条、选书 5 张人卡字叠字）**桌面版完全正常**，
+`verify` / `browser_check` / `fig_preview` 全绿，是手工把视口切到 390 截图才看见的。
+校准拿仓库 16 份历史产物在 1280 / 390 各跑一遍：压出图框 0/16（不常响），
+文字重叠最初 4/16，查下来 3 份是**判据自己的假阳性**——整段包围盒把折成两行的
+文字罩到了右列上，改成按行取 `Range.getClientRects()` 后 0/16（C49）。
+
+两条新判据都进了 `browser_check --selfcheck`：`bench/geom/` 放一对夹具
+（好页面 / 坏页面），跑 `--selfcheck` 必须「坏的变红、好的判绿」，
+`rehearse --full` 里也钉了一条 `浏览器判据反向测试`。
 
 ### 复演：改完先跑一条命令
 
@@ -1979,7 +2014,8 @@ for ch in pdf.pages[0].chars:
 - `scripts/screen_preview.py` — **默认的渲染检查**：一次全页截图 → 联系图，不出 PDF；`--from-shot` 可直接吃 `browser_check --shot` 的整页图，**不再启动 chromium**
 - `scripts/pdf_audit.py` — 导出后体检（**仅 `--pdf` 时用**）：A4 / 越界 / 图片数 / **稀疏页** / **半空页** / 图占比
 - `scripts/verify.py` — 五组校验 + **标签配平 / 题卡归属 / 变量成环**（期望值从 typ 推导）
-- `scripts/browser_check.py` — **浏览器层**：JS 错误 / 溢出 / 图片解码 / SVG 文字越界 / **图件字底对比度** / Demo 行为（`--demo`）；`--shot` 顺手带出全页截图给联系图复用
+- `scripts/browser_check.py` — **浏览器层**：JS 错误 / 溢出 / 图片解码 / SVG 文字越界 / **图件字底对比度** / **窄屏图件塌陷与字叠字**（v15.33）/ Demo 行为（`--demo`）；`--shot` 顺手带出全页截图给联系图复用；`--selfcheck` 用 `bench/geom/` 反向测试判据自己
+- `scripts/_pagewait.py` — **等图片解码 + 字体就位，带超时**（v15.33）：先把 `loading="lazy"` 切 `eager`（否则 `decode()` 永不 settle，实测挂死 25 分钟），再 `Promise.race`；五个脚本共用这一份
 - `scripts/gen_figure_css.py` — **从纪要 CSS 裁出 figure 样式**，替代手写 `figure.css`；保留 `@media` 外壳与条件、从变量定义处收类名、同名不同义的 `--code-bg` 自动修正
 - `scripts/preflight.py` — **开讲前 30 秒预检**（v15.31）：只读地查依赖 / typ 预填覆盖 /
   同班导出件（D17）/ 班测缺卡 / 纪要与班次 / `录音转写.txt` 归属（D18），
