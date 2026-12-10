@@ -595,7 +595,19 @@ def main():
         files['part%d.html' % i] = c
     files['part%d.html' % (len(chunks) + 1)] = tail
     files['app.js'] = app_js or '/* 纪要里没有脚本：本讲无交互 Demo */\n'
-    files['lesson.css'] = lesson_css()
+    # `lesson.css` 是**人写的「本讲专有修正」**，`--force` 重建分段时不能覆盖它。
+    # v15.1 实测：给本讲的二进制拆解图补了 4 条样式，`bootstrap --force` 一跑就
+    # 被模板冲掉，页面上当场回到旧样子，而 build/verify 全绿、什么提示都没有。
+    # 规则：已存在就保留；只在它缺 `.todo` 基础块时把基础块补在前面。
+    _lp = os.path.join(bdir, 'lesson.css')
+    if os.path.exists(_lp):
+        _cur = read(_lp)
+        if '.todo{' in _cur:
+            files.pop('lesson.css', None)
+        else:
+            files['lesson.css'] = lesson_css().rstrip() + '\n\n' + _cur
+    else:
+        files['lesson.css'] = lesson_css()
     cfg = build_json(info, figs, questions, spec_ids, cfg_path, read(typ_path))
     cfg['parts'] = ['template.html'] + ['part%d.html' % (i + 2)
                                         for i in range(len(chunks))]

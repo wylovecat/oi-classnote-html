@@ -79,9 +79,19 @@ def make_reactive(vid, title):
             if (c.disabled) { i++; continue; }
             const before = f.innerText;
             if (c.tagName === 'INPUT') {
+              // 改值方向要「先试 +1，到顶了就试别处」：
+              // 有些演示的初值**就在 max 上**（快速幂那张图的滑块默认 10^9 档），
+              // `n+1` 会被浏览器 clamp 回原值 → 事件触发了但值没变 → 假红
+              // 「每个控件点了都没反应」（v15.1 本讲实测）。
               const n = Number(c.value);
-              c.value = String(Number.isFinite(n) ? n + 1 : 1);
+              const cand = [n + 1, Number(c.min), n - 1, Number(c.max)];
+              for (const v of cand) {
+                if (!Number.isFinite(v)) continue;
+                c.value = String(v);
+                if (String(c.value) !== String(n)) break;
+              }
               c.dispatchEvent(new Event('input', {bubbles: true}));
+              c.dispatchEvent(new Event('change', {bubbles: true}));
             } else {
               c.click();
             }

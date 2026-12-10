@@ -38,8 +38,11 @@ import re
 RE_ID_DIRECT = re.compile(r"getElementById\(['\"]([\w-]+)['\"]\)")
 RE_ID_SELECTOR = re.compile(r"querySelector\(['\"]#([\w-]+)['\"]\)")
 # 包装函数的**定义**：返回值就是 getElementById(...)
+# 名字也可能是 `$`——`function $(id){return document.getElementById(id)}` 是
+# 纪要里最常见的一种（v15.1 实测：`\w+` 匹配不到 `$`，于是「包装函数」一个都没找到，
+# 7 个 figure 的 id 全部没补，而脚本还能打印出「0 个 id 全部有归属」）。
 RE_WRAPPER_DEF = re.compile(
-    r'function\s+(\w+)\s*\([^)]*\)\s*\{\s*return\s+document\.getElementById')
+    r'function\s+([\w$]+)\s*\([^)]*\)\s*\{\s*return\s+document\.getElementById')
 # 匿名函数赋值也要收：`var $=function(id){return document.getElementById(id)};`
 # （纪要常这么写，名字往往是 `$` 这种非单词字符，`\b\$\\(` 匹配不到）
 RE_WRAPPER_ASSIGN = re.compile(

@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -79,6 +79,21 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.1",
+      "notes": [
+        "v15.1 真跑一讲（周五/1720算法四/12 倍增：5 题 / 7 图件 / 4 可交互件）：机器侧 bootstrap 0.4 s、iterate 3.1 s、人写正文约 25 分钟；又踩到 5 个「页面正常、判据不响」的缺陷并修掉",
+        "jsrefs 包装函数定义正则 `\\w+` → `[\\w$]+`：本讲纪要用 `function $(id){return document.getElementById(id)}`，`$` 不是词字符，于是「包装函数」一个都没找到、7 个 figure 的 id 全没补（extract_figures 的「0 个 id」fail-fast 报了出来）。这是包装函数第 5 种写法（C23）",
+        "gen_spec 的 LaTeX 符号表把 `\\b` 改成 `(?![a-zA-Z])`（`\\le/\\ge/\\lt/\\gt/\\ne/\\mod/\\in/\\to` 七处）：`$1\\le m\\le n\\le2\\times10^6$` 里紧贴数字的 `\\le2` 匹配不上 `\\b`（数字也是词字符），残留判据于是把整张题面卡判红、拒绝写盘。修完 A0669 正常生成（C24）",
+        "place_figures 的块正则补上 `(?:<!-- prefill：[^\\n]*-->\\n)?`：scaffold --prefill 的图注前面多一行 prefill 注释，旧正则匹配到占位符就停，搬图时把图注留在原地（页面上凭空多一句无图的说明）（D23）",
+        "scaffold 不再用 --force 覆盖 lesson.css：那是「人写的本讲修正」，实测补了 4 条图件样式后被 bootstrap --force 冲掉、页面回到旧样子且无任何提示；现在已存在则保留，只在缺 .todo 基础块时补基础块（D22）",
+        "gen_demos 模板的「控件触发后有反应」修 range clamp 假红：有些演示的滑块初值就在 max 上（快速幂开销默认 10^9 档），`n+1` 被浏览器 clamp 回原值 → 值没变 → 判红「点了没反应」。改成候选值 [n+1, min, n-1, max] 依次试，并同时派发 input/change（C26）",
+        "fig_preview 撤掉「裸元素比例」判据（7 个 figure 响 5 个，全是假警报：span/p/布局容器本来就不带底色边框），换成两条能指名道姓的几何判据——子元素越界（rect 超出图框 >2px）与文字重叠（两个有文字的叶子矩形交叠 >40%），并做反向测试（负 margin → 7 对重叠；translateX → 越界 108px；干净页面 0 条）（C25）",
+        "gen_brief 的表格单元转义 `|`：题名「快速幂 | 取余运算」里的竖线把 Markdown 表格撑歪、整表错位",
+        "VAR_ALIAS 补 `--accent2` / `--accent2-soft` → `--purple` / `--purple-soft`：这一套纪要有一个「第二强调色」用来区分 ST 表的两个区间，两个都映射成 --accent 就分不出来了",
+        "文档：pitfalls 新增 C23–C26 / D22–D24（`$` 包装函数、`\\b` 边界、常响的警报、range clamp、lesson.css 被覆盖、图注孤儿、typ 里 `<` 是 label）；CHANGELOG 新增 v15.1 小节；SKILL.md 增补 v15.1 一段与常见错误 4 行"
+      ]
+    },
     {
       "version": "2.9.0",
       "notes": [

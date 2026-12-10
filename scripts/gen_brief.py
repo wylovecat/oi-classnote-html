@@ -45,6 +45,12 @@ except ImportError:
     pass
 
 
+def cell(x):
+    """Markdown 表格单元转义：题名里可能有 `|`（「快速幂 | 取余运算」实测），
+    裸竖线会把一行拆成多列，整张表错位——而 brief 是给人读的，错位比没有更糟。"""
+    return str(x).replace('|', '\\|')
+
+
 def read(p):
     with open(p, encoding='utf-8') as f:
         return f.read()
@@ -295,8 +301,9 @@ def main():
         p = pre.get(q, {})
         purpose = re.sub(r'<[^>]+>', '', p.get('purpose', ''))[:46]
         L.append('| `%s` | %s | %d | %d 行 | %s | %d 块 |'
-                 % (q, name, len(imgs), len(code.split('\n')) if code else 0,
-                    purpose or '（typ 没写）', len(p.get('warns', []))))
+                 % (q, cell(name), len(imgs),
+                    len(code.split('\n')) if code else 0,
+                    cell(purpose or '（typ 没写）'), len(p.get('warns', []))))
     L.append('')
 
     L.append('## 图件：所在小节 + 建议归属')

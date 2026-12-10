@@ -66,7 +66,33 @@ CHECK_JS = r"""
     const txt = (f.innerText || '').trim();
     // 内容溢出：figure 自己横向滚了，说明里面的网格/表格比图框还宽
     const overflow = f.scrollWidth - f.clientWidth;
-    // 子元素里有多少「既无底色、又无边框、又无 padding」——多了说明样式没接上
+    // ① 子元素**越界**：有子节点的盒子伸到 figure 外面 → 裁切 / 溢出（真缺陷）
+    let spill = 0;
+    for (const el of f.querySelectorAll('*')) {
+      const s = getComputedStyle(el);
+      if (s.display === 'none' || s.position === 'absolute') continue;
+      const b = el.getBoundingClientRect();
+      if (b.width < 2 || b.height < 2) continue;      // 空盒子 / SVG 文字不动
+      if (b.right > r.right + 2 || b.left < r.left - 2 ||
+          b.bottom > r.bottom + 2 || b.top < r.top - 2) spill++;
+    }
+    // ② 文本**重叠**：两个都有文字的兄弟，矩形交叠超过小的那个 40% → 字叠字
+    const texts = [...f.querySelectorAll('*')].filter(el => {
+      const s = getComputedStyle(el);
+      return s.display !== 'none' && el.children.length === 0 &&
+             (el.textContent || '').trim().length >= 1;
+    }).slice(0, 240).map(el => el.getBoundingClientRect());
+    let overlap = 0;
+    for (let a = 0; a < texts.length; a++) {
+      for (let b2 = a + 1; b2 < texts.length; b2++) {
+        const A = texts[a], B = texts[b2];
+        const w = Math.min(A.right, B.right) - Math.max(A.left, B.left);
+        const h = Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top);
+        if (w > 3 && h > 3 && (w * h) > 0.4 * Math.min(A.width * A.height, B.width * B.height)) overlap++;
+      }
+    }
+    // （「裸元素」只统计、不告警：span / p / 布局容器本来就不带底色边框，
+    //   按比例判红在 7 个 figure 里会响 5 个 —— 一条常响的警报等于没有警报。）
     let bare = 0, kids = 0;
     for (const el of f.querySelectorAll('*')) {
       const s = getComputedStyle(el);
@@ -83,7 +109,7 @@ CHECK_JS = r"""
       title: f.dataset.visualTitle || '',
       w: Math.round(r.width), h: Math.round(r.height),
       overflow: Math.round(overflow),
-      kids, bare,
+      kids, bare, spill, overlap,
       controls: f.querySelectorAll('button, input, select').length,
       textLen: txt.replace(/\s+/g, ' ').length,
       bg: cs.backgroundColor,
@@ -197,9 +223,10 @@ def main():
             msgs.append('尺寸为 0')
         if x['overflow'] > 1:
             msgs.append('内容横向溢出 %dpx' % x['overflow'])
-        if x['kids'] and x['bare'] / x['kids'] > 0.6 and x['kids'] >= 8:
-            msgs.append('%d/%d 个子元素既无底色也无边框无内边距（样式可能没接上）'
-                        % (x['bare'], x['kids']))
+        if x.get('spill'):
+            msgs.append('%d 个子元素伸到图框外面（裁切 / 溢出）' % x['spill'])
+        if x.get('overlap'):
+            msgs.append('%d 对文字互相重叠（字叠字）' % x['overlap'])
         if x['textLen'] < 40 and not x['controls']:
             msgs.append('文字只有 %d 字（空图？）' % x['textLen'])
         if msgs:

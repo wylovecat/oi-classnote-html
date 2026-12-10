@@ -180,6 +180,13 @@ VAR_ALIAS = {
     '--orange-border': 'var(--amber-strong)',
     '--teal-border': 'var(--accent)',
     '--teal-ink': 'var(--accent-deep)',
+    # v15.1（周五/1720算法四/12 实测）：这一套纪要有一个**第二强调色**
+    # `--accent2`，用来区分「第二个区间」（ST 表的 h2 格、第二根柱子）。
+    # 纪要是 indigo + teal 两种，而成品的 `--accent` 本身就是青绿——两个都用
+    # `--accent` 就分不出来了，所以第二色走调色板里现成的 `--purple`
+    # （深浅两套都有定义，打印也在 print.css 里覆盖过）。
+    '--accent2': 'var(--purple)',
+    '--accent2-soft': 'var(--purple-soft)',
     # v14：算法七第 9 讲（数论与容斥）实测又漏五个。这一族是纪要的
     # 「红绿双色对照」配色：`--good`/`--good-soft`/`--good-border` 是「✓ 正确做法」，
     # `--accent-border`/`--bad-border` 是两侧框线。`:root` 被丢掉之后它们全无定义，
