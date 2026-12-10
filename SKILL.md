@@ -56,15 +56,15 @@ metadata:
 5b. 图件归位       → place_figures.py --auto：按「纪要小节 → 题号」自动搬（v15）
                      看不出归属的窗口只有「打印出来的那张表」，人只核对
 6. 组装 HTML       → build.py（typ 为真源，漏图即报错）
-7. 校验            → verify.py（含标签配平 / 题卡归属）
-                     → gen_demos.py 出 demos.py，browser_check.py 跑交互
-                     → progress.py 报「还剩几处 TODO、写到哪一档」
-8. 渲染检查        → iterate.py 一条命令跑完 6~8（含浏览器层）
-                     → 默认还出**图件联系图** figures.png（12 个 figure 一张图，v15）
-                     → 默认：screen_preview 出屏幕联系图（约 14 s，不出 PDF）
-                     → 有人要打印：加 --pdf 才导 to_pdf + pdf_audit（22 s）
-9. 回写 typ        → 把「题意/思路/易错/作业」补回 课堂笔记.typ，再 typst compile
-10. 交付前自检     → selftest.py --root <笔记根>（全部课次一起过一遍）
+7. 校验与看图       → iterate.py 一条命令：build → verify → 浏览器层 → 联系图
+                     → `--fast` 只 build+verify（约 1 s）；默认还出图件联系图
+                     → progress 报「剩几处 TODO、每张卡到哪一档」
+8. 写易错点         → brief 里已有「易错候选」；**一次写完整讲**：
+                     `set_warns.py --check` 看状态、`--stdin` 批量写
+                     → scaffold 会先把候选填成「易错点 · 草稿」，verify 拦「草稿」
+9. 收尾（回写+重建） → `finish.py` = build → gen_typ_back --apply → bootstrap --force
+                     → iterate → typst compile；草稿拒绝回写，覆盖前自动备份
+10. 交付前自检      → selftest.py --root <笔记根>；发版前 `rehearse.py --full --pdf --variants`
 ```
 
 **PART 清单从 typ 现推，别照抄上一讲**：`作业讲解` 是有条件的一节

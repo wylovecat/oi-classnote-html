@@ -306,12 +306,13 @@ def main():
                   % (len(r['unstyled']), ' '.join(r['unstyled'])))
     print('')
     print('下一步：')
-    print('  1. 读 %s（取代三份长材料；每题都带着纪要原文）'
+    print('  1. 读 %s（每题：纪要原文 + 易错候选 + 图在哪个小节）'
           % os.path.join(bdir, 'brief.md'))
-    print('     typ 正文草稿：%s（贴进 课堂笔记.typ 再改语气）'
+    print('     正文草稿（typ 里没写思路的题）：%s'
           % os.path.join(bdir, 'typ-draft.typ'))
-    print('  2. 按 brief 的「动笔顺序」写，每改一轮：iterate.py --fast（约 1s）')
-    print('  3. 收尾：iterate.py（含浏览器层 + 联系图）→ typst compile')
+    print('  2. 一次写完整讲的易错点：set_warns.py --check → --stdin；'
+          '改一轮：iterate.py --fast')
+    print('  3. 收尾一条命令：finish.py（回写 typ → 重建 → 校验 → typst 编译）')
     return 0
 
 

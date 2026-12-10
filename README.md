@@ -35,20 +35,41 @@ python3 scripts/doctor.py          # 体检：模块 / chromium / typst 逐项�
 **一条命令铺场**（纪要已抓过；没抓过就加 `--recap <分享链接>`）：
 
 ```bash
-python scripts/bootstrap.py --root .      # 纪要→图件→题面卡→figure.css→骨架→图件归位→brief，约 0.1 s
+python scripts/bootstrap.py --root . --recap "https://r.qq.com/wetype/voicerecorder?share_token=XXXX"
 ```
 
-它替代了下面第 1~4 步的全部机械活，**图也自动搬进题卡**；跑完读 `.build/brief.md`
-（每题都带着纪要原文、纪要与题号的对应、以及从纪要里摘出的**易错候选**）就能动笔。
+它替代了下面旧流程第 1~4 步的全部机械活（抓纪要 → 抽图件 → 题面卡 → figure.css →
+骨架 → 图件自动归位 → brief → typ 草稿），约 0.5 s。跑完读 `.build/brief.md`：
+每题都带着纪要原文、图在哪个小节、以及从纪要里摘出的**易错候选**。
 
-它会打印**预填了几张卡、多少字**（题意 / 思路 / 易错点、图注、`qtag`、首屏 sub、
-摘要）。看到 `预填 0 张卡` 就是 typ 的小节名没被认出来——先跑
-`python scripts/selftest.py --prefill`（0.1 s）确认解析器没退化，再照着报的
-小节名补别名（`typst_html.py` 的 `THINK_KEYS`）。
-分步执行的旧流程仍然有效：
+它会打印**预填了几张卡、多少字**（题意 / 思路 / 图注 / `qtag` / 首屏 sub / 摘要）
+和**几处易错点草稿**。看到 `预填 0 张卡` 就是 typ 的小节名没被认出来——先跑
+`python scripts/selftest.py --prefill` 确认解析器没退化，再照着报的小节名补别名。
+
+**之后只有三步**：
 
 ```bash
-# 1. 抓纪要（给出分享链接即可）
+# 1. 读 .build/brief.md（每题：纪要原文、易错候选、图在哪个小节）
+
+# 2. 一次写完整讲的易错点（别一题一次编辑）
+python scripts/set_warns.py --root . --check            # typ 已有 / 草稿 / 待写 / 成品
+cat warns.md | python scripts/set_warns.py --root . --stdin
+#    warns.md 的格式：`## A1234` 分题，下面每行一条
+
+# 3. 收尾一条命令：回写 typ → 从 typ 重建 → 校验 → typst 编译（数秒）
+python scripts/finish.py --root .
+python scripts/finish.py --root . --full                # 含浏览器层与联系图
+```
+
+要打印时加 `python scripts/iterate.py --pdf`；发版前用
+`python scripts/rehearse.py --full --pdf --variants` 在合成讲次上验一遍全链路。
+
+产物名按仓库惯例：`算法六_12课堂笔记.html`（`.pdf` 只在 `--pdf` 时才有）。
+
+<details><summary>分步执行的旧流程（排查问题时用）</summary>
+
+```bash
+# 1. 抓纪要（给出分享链接即可；失败会按「链接失效 / 网络抖动」分开提示）
 python scripts/qq_recap.py "https://r.qq.com/wetype/voicerecorder?share_token=XXXX"
 
 # 2. 判定归属：用返回的 createTimeMs 比对班次，别猜
@@ -57,35 +78,34 @@ python scripts/qq_recap.py "https://r.qq.com/wetype/voicerecorder?share_token=XX
 # 3. 看清 typ 骨架（PART / 题号 / 图 / 代码一次拿全）
 python scripts/typ_skeleton.py 课堂笔记.typ
 
-# 3b. 先跑一次跨讲次自检：确认解析器在这份 typ 上没有退化
-#     （挖坑成本最低的一步——骨架读错，后面全错）
-python scripts/selftest.py --root ../..        # 全部课次，约 8 s
-python scripts/selftest.py --root ../.. --selfcheck   # 反向测试它自己
-python scripts/selftest.py --prefill                  # 预填解析的九条回归用例，0.1 s
-python scripts/rehearse.py                            # 合成讲次复演：铺场→写到→全绿，约 1 s
-python scripts/rehearse.py --full --pdf --variants    # 发版前：浏览器层 + 打印路径 + 无图表决，约 8 s
+# 3b. 跨讲次自检：确认解析器在这份 typ 上没有退化
+python scripts/selftest.py --root ../..          # 全部课次
+python scripts/selftest.py --root ../.. --selfcheck    # 反向测试它自己
+python scripts/selftest.py --prefill                   # 解析回归用例（10 条，0.1 s）
 
-# 4. 机械部分全部生成，人只写讲解
-python scripts/extract_figures.py ".recap/<纪要>.html" -o .build/svg   # figure + 补 id + 修 viewBox
-python scripts/gen_spec.py "班测/<班测>" --all --out .build/spec        # 题面卡
+# 4. 机械部分全部生成（bootstrap 已经替你跑过；单独排查时用）
+python scripts/extract_figures.py ".recap/<纪要>.html" -o .build/svg
+python scripts/gen_spec.py "班测/<班测>" --all --out .build/spec
 python scripts/gen_figure_css.py ".recap/<纪要>.html" -o .build/figure.css \
-       --append assets/figure.css                                      # 图件样式（零手写；--append 不能省）
-python scripts/scaffold.py --root .                                     # build.json + 5 个分段 + app.js
-#    首屏 / meta / 目录由 build.json 的 shell 段生成（gen_shell.py 被 build.py 自动调用）
-#    留下的每一处待写都是黄底 TODO：<p class="todo">TODO 题意：…</p>
+       --append assets/figure.css
+python scripts/scaffold.py --root .                     # 骨架（黄底 TODO）
+python scripts/place_figures.py --root . --auto         # 图件归位
+python scripts/gen_brief.py --root .                    # 60 行 brief
 
-# 5. 之后的全部步骤，一条命令（起/收服务、传期望图片数、拼联系图都替你做掉）
-cd 笔记/周六/1330算法六/12
-python ~/.skills/oi-classnote-html/scripts/iterate.py --fast   # 构建+校验，约 3 s
-python ~/.skills/oi-classnote-html/scripts/iterate.py          # 默认一轮（不出 PDF），约 14 s
-python ~/.skills/oi-classnote-html/scripts/iterate.py --pdf    # 要打印时，约 22 s
-python ~/.skills/oi-classnote-html/scripts/iterate.py --pages 7,13   # 细看某几页
+# 5. 一轮校验（起/收服务、传期望图片数、拼联系图都替你做掉）
+python scripts/iterate.py --fast   # 只 build + verify（约 1 s）
+python scripts/iterate.py          # 默认一轮：浏览器层 + 联系图（数秒）
+python scripts/iterate.py --pdf    # 要打印时，另加导出与分页体检
+python scripts/iterate.py --pages 7,13   # 细看某几屏
 
-# 6. 把「题意/思路/易错/作业」回写 typ，再编译
+# 6. 回写（finish.py 就是下面四步的固定顺序）
+python scripts/gen_typ_back.py --root . --apply   # 页面易错点 → typ 的 #warn
+python scripts/bootstrap.py --root . --force      # 从 typ 重建（覆盖前备份）
+python scripts/iterate.py --fast                  # 必须仍全绿
 typst compile 课堂笔记.typ
 ```
 
-产物名按仓库惯例：`算法六_12课堂笔记.html`（`.pdf` 只在 `--pdf` 时才有）。
+</details>
 
 ## 目录
 
