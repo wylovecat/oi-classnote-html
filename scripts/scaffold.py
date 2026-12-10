@@ -225,7 +225,7 @@ def img_details(img_keys, imgs_by_key):
 
 
 def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None, tag=None,
-                  warn_draft=None, spec_task=None):
+                  warn_draft=None, spec_task=None, fig_notes=None):
     """一张题卡的完整骨架：题意 → 思路 → 图解 → 易错 → 代码 → 板书。
 
     `pre` 是 `typst_html.parse_lesson()` 里这道题的那一项（v14）：
@@ -246,7 +246,9 @@ def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None, tag=None
     if purpose:
         L.append('    <!-- prefill：以下三段摘自 typ 的「思路分析」，交付前核对一遍 -->')
         L.append('    %s' % purpose)
-    elif not merged:
+    elif not (merged or spec_task):
+        # 有题面卡时，「任务」行已经写清这题让你做什么；再留一个「题意 TODO」
+        # 只会让人抄一遍题面（v15.20 真实讲次：A2031/A2032 没有「题意」小节）。
         L.append('    ' + todo('题意', '一句话说清这题让你做什么（1~2 句，别抄题面）'))
     if spec_ok:
         L.append('\n<!--__SPEC_%s__-->\n' % qid)
@@ -272,7 +274,8 @@ def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None, tag=None
         if not f['interactive']:
             # 图注预填：纪要自己给的 `data-visual-relation` 就是「这张图想让人看见什么」。
             # 它比空白强得多，也比 TODO 强——人只需删半句、改语气（v14）。
-            rel = (f.get('relation') or '').strip()
+            rel = ((fig_notes or {}).get(f['id'])
+                   or (f.get('relation') or '')).strip()
             if rel:
                 L.append('    <!-- prefill：图注取自纪要的 data-visual-relation，改口语 -->')
                 L.append('    <p class="fig-note">%s</p>' % htmllib.escape(rel))
@@ -462,7 +465,7 @@ def part_section(idx, name, body, sub=''):
                               body))
 
 
-def generic_section(name, figs, img_keys, pre_body=''):
+def generic_section(name, figs, img_keys, pre_body='', fig_notes=None):
     """非题目的 PART（学习目标 / 知识纲要 / 作业布置 / 下节预告）。
 
     `pre_body`（v14）：教师 typ 里这一节已经有正文时直接预填，
@@ -472,13 +475,16 @@ def generic_section(name, figs, img_keys, pre_body=''):
     if pre_body.strip():
         L.append('    <!-- prefill：本节正文取自 typ 的「= %s」 -->' % name)
         L.append(pre_body)
-    else:
+    elif not (figs or img_keys):
+        # 只有真的什么都没有才留 TODO：`= 知识纲要` 常常就是一张图，
+        # 图本身就是这一节的内容（v15.20 实测：这里多出一个「知识纲要：这一段的内容」）。
         L.append('    ' + todo(name, '这一段的内容'))
     for f in figs:
         L.append('\n    <!-- 图解：%s -->' % f['title'])
         L.append('<!--__SVG_%s__-->\n' % f['id'].upper().replace('-', '_'))
         if not f['interactive']:
-            rel = (f.get('relation') or '').strip()
+            rel = ((fig_notes or {}).get(f['id'])
+                   or (f.get('relation') or '')).strip()
             if rel:
                 L.append('    <!-- prefill：图注取自纪要的 data-visual-relation -->')
                 L.append('    <p class="fig-note">%s</p>' % htmllib.escape(rel))
@@ -574,6 +580,15 @@ def main():
 
     root = os.path.abspath(a.root)
     bdir = os.path.join(root, a.build_dir)
+    # 短文本的持久化覆盖（v15.21）：qtag / PART 副标题 / 图注 / 首屏 sub / 摘要
+    # 只有 HTML 里有，`bootstrap --force` 重建会冲掉；存在这里就不会丢。
+    ov_path = os.path.join(bdir, 'overrides.json')
+    ov = {}
+    if os.path.exists(ov_path):
+        try:
+            ov = json.loads(read(ov_path))
+        except ValueError:
+            print('! overrides.json 不是合法 JSON，忽略：%s' % ov_path)
     typ_path = os.path.join(root, '课堂笔记.typ')
     if not os.path.exists(typ_path):
         sys.exit('找不到 %s' % typ_path)
@@ -626,6 +641,8 @@ def main():
         rec_secs = gen_brief.assign_sections(
             gen_brief.recap_sections(recap_html), info['questions'])
         tags = qtag_map(recap_html, info['questions'], rec_secs)
+        tags.update({q.upper(): v for q, v in (ov.get('qtag') or {}).items()
+                     if q.upper() in {qq for qq, _n, _s in info['questions']}})
         warn_draft = gen_brief.warn_candidates(rec_secs, info['questions'])
     else:
         tags, warn_draft = {}, {}
@@ -692,13 +709,15 @@ def main():
                                           pre.get(q),
                                           tags.get(q),
                                           warn_draft.get(q),
-                                          spec_tasks.get(q)))
+                                          spec_tasks.get(q),
+                                          ov.get('fig_note')))
             # 这个 PART 还分到了 PART 级的图？那说明它既有题又有理论段，
             # 把理论图单独起一段放，别丢。
             extra = fig_by_part.get(pname, [])
             if extra:
                 body.append(generic_section(pname + ' · 图解', extra,
-                                            img_keys_by_sec.get(pname, [])))
+                                            img_keys_by_sec.get(pname, []),
+                                            fig_notes=ov.get('fig_note')))
                 fig_by_part.pop(pname, None)
             # 「节级」板书图（如 知识纲要.png）在这个 PART 里也必须渲染。
             # 以前只有 generic_section 才会画它，而这一支是「有题目」的分支——
@@ -714,15 +733,18 @@ def main():
                 sub = _first_sentence(pre_secs.get(pname))
             if not sub and qs:
                 sub = _clip('本节 %d 题：%s' % (len(qs), '、'.join(nm for _q, nm in qs)), 44)
+            sub = (ov.get('part_sub') or {}).get(pname, sub)
             chunks.append(part_section(i + 1, pname, '\n'.join(body), sub))
         else:
             body = generic_section(pname,
                                    fig_by_part.get(pname, []),
                                    img_keys_by_sec.get(pname, []),
-                                   pre_secs.get(pname, ''))
+                                   pre_secs.get(pname, ''),
+                                   fig_notes=ov.get('fig_note'))
             # 副标题能推就推：generic 小节有 typ 正文时取它的第一句
-            chunks.append(part_section(i + 1, pname, body,
-                                       _first_sentence(pre_secs.get(pname, ''))))
+            sub = (ov.get('part_sub') or {}).get(
+                pname, _first_sentence(pre_secs.get(pname, '')))
+            chunks.append(part_section(i + 1, pname, body, sub))
             # 取走就删：残留项会让 figure 渲染第二遍（见下面的兜底注释）
             fig_by_part.pop(pname, None)
 
@@ -732,7 +754,8 @@ def main():
     orphan_figs = [f for f in figs if not f['q']]
     if orphan_figs:
         chunks.append(part_section(len(parts) + 1, '图解（待归位）',
-                                   generic_section('图解', orphan_figs, [])))
+                                   generic_section('图解', orphan_figs, [],
+                                                   fig_notes=ov.get('fig_note'))))
 
     # 没落到任何 PART 的 section 图，别静默丢——build.py 会报漏图。
     # 注意键空间不同：info['images'] 的键是 'section:知识纲要'，
@@ -752,7 +775,8 @@ def main():
         print('! %d 张板书图没落到任何 PART，已放进「图解（待归位）」：%s'
               % (len(orphan_imgs), orphan_imgs))
         chunks.append(part_section(len(parts) + 1, '图解（待归位）',
-                                   generic_section('图解', [], orphan_imgs)))
+                                   generic_section('图解', [], orphan_imgs,
+                                                   fig_notes=ov.get('fig_note'))))
 
     head = '''<!DOCTYPE html>
 <html lang="zh-CN">
@@ -821,6 +845,8 @@ def main():
     else:
         files['lesson.css'] = lesson_css()
     sh_sub, sh_desc = lesson_short_texts(pre_secs) if a.prefill else ('', '')
+    sh_sub = ov.get('sub') or sh_sub
+    sh_desc = ov.get('description') or sh_desc
     cfg = build_json(info, figs, questions, spec_ids, cfg_path, read(typ_path),
                      sh_sub, sh_desc)
     cfg['parts'] = ['template.html'] + ['part%d.html' % (i + 2)
@@ -873,6 +899,10 @@ def main():
              sum(len(v) for v in code_keys.values())))
     print('  TODO 共 %d 处（黄底 %d ｜ 字面 %d；verify 会逐条数）'
           % (n_todo + n_lit - n_both, n_todo, n_lit))
+    if ov:
+        print('  短文本覆盖：%s'
+              % '、'.join('%s %d 条' % (k, len(v) if isinstance(v, dict) else 1)
+                         for k, v in ov.items()))
     if backup_dir:
         print('  覆盖前的分段已备份 → %s（%d 个文件；手改过的图注/语气/易错点可从这里找回）'
               % (os.path.relpath(backup_dir, bdir), len(existing)))

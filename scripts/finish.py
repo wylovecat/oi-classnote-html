@@ -107,8 +107,22 @@ def main():
     if not ok_iter or '未通过' in out_iter:
         sys.exit('校验未通过——按上面的红项改完再跑一次 finish')
 
+    typst_state = '跳过（未装）' if not typst else '✓'
     if typst:
-        run('编译', steps[4][1], root)
+        ok_c, out_c = run('编译', steps[4][1], root, allow_fail=True)
+        if not ok_c:
+            # 依赖包缺失/版本不存在，与「回写出来的 typ 语法对不对」无关：
+            # 真实讲次里 `@preview/figment:0.14.0` 就不在 registry 里了（v15.21）。
+            dep = ('package' in out_c and
+                   ('does not exist' in out_c or 'failed to download' in out_c
+                    or 'not found' in out_c))
+            if dep:
+                typst_state = '跳过（依赖包不可用）'
+                print('  ! typst 编译被依赖包挡住（与本次回写无关）：')
+                print('    ' + '\n    '.join(out_c.strip().splitlines()[:4]))
+            else:
+                print(out_c[-1200:])
+                sys.exit('typst 编译失败——回写出来的 typ 语法有问题')
 
     product = ''
     cand = [p for p in glob.glob(os.path.join(root, '*课堂笔记*.html'))
@@ -124,8 +138,8 @@ def main():
         prog = ' ｜ TODO %s ｜ 草稿档 %s/%s ｜ 讲透档 %s/%s' % (
             m.group(1), m.group(3), m.group(4), m.group(5), m.group(6))
     print('')
-    print('回写 %d 题 ｜ 重建 ✓ ｜ 校验 ✓%s ｜ %s%s'
-          % (n_back, ' ｜ typst ✓' if typst else ' ｜ typst 未装（跳过）',
+    print('回写 %d 题 ｜ 重建 ✓ ｜ 校验 ✓ ｜ typst %s ｜ %s%s'
+          % (n_back, typst_state,
              os.path.basename(product) if product else '?', prog))
     print('收尾完成：%.2f s' % (time.time() - t0))
     if not a.full:

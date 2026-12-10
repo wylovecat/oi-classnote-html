@@ -343,6 +343,20 @@ def first_para(desc: str, limit=220) -> str:
     return out.strip()
 
 
+def strip_md_media(s: str) -> str:
+    """去掉题面里的 Markdown 图片 / 链接（v15.20）。
+
+    洛谷题面常在描述里放样例图：`![](https://cdn.luogu.com.cn/upload/pic/18.png)`。
+    以前整张题面卡会被判「残留物」而拒绝生成（C5 的判据写得对，但**处置太重**：
+    一张配图不该让四行题面卡全部手写）。现在：图片 → `（题面配图）`，
+    `[文字](url)` → `文字`；真正的 LaTeX / `$` / `**` 残渣仍然判红。
+    """
+    s = re.sub(r'!\[([^\]]*)\]\([^)]*\)',
+               lambda m: m.group(1).strip() or '（题面配图）', s)
+    s = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', s)
+    return s
+
+
 def parse(md_path: str) -> dict:
     md = open(md_path, encoding='utf-8').read()
     sec = sections(md)
@@ -355,6 +369,7 @@ def parse(md_path: str) -> dict:
     outp = sec.get('输出格式', '')
     hint = sec.get('提示', '')
 
+    desc, inp, outp, hint = (strip_md_media(x) for x in (desc, inp, outp, hint))
     return {
         'id': qid,
         'name': name,
@@ -393,6 +408,9 @@ def task_line(desc: str) -> str:
     if buf:
         lines.append('；'.join(buf))
     text = ' '.join(lines)
+    # 题面配图被替换成 `（题面配图）` 后，描述里还会留下「（原始状态如上图所示）」
+    # 这种指着图的句子——它们进了「任务」行就是噪音（v15.20 实测 A0802）。
+    text = re.sub(r'（[^）]*图[^）]*）', '', text)
     # 题面常用「所以，请你…」承接上文；单独摘出来读着突兀，去掉这个连接词。
     text = re.sub(r'^(所以|因此|于是)[，,]\s*', '', text)
     sents = [s.strip() for s in re.split(r'(?<=[。！？])', text) if s.strip()]

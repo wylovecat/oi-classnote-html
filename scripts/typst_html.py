@@ -235,55 +235,274 @@ def _strip_bom(t):
     return t.lstrip('\ufeff') if t else t
 
 
+# 这些小节名只是「正文」的通用叫法：卡片本身已经有「思路分析」标题，
+# 不要再把 `=== 关键思路` 排成一个小标题。
+GENERIC_THINK = ('思路分析', '思路', '解题思路', '关键思路', '核心思路', '分析',
+                 '讲解', '题解')
+
+
+def _skip_section(title):
+    """不是讲解正文的小节：图由 build.py 取，代码逐字比对，都不该进正文。"""
+    t = re.sub(r'\s+', '', title or '')
+    if any(k in t for k in ('代码', '板书', '图解', '图示', '图片')):
+        return True
+    return t.startswith('图')
+
+
+# Typst 里以 `#函数(` 开头的**指令行**（`#mindmap(...)`、`#figure(...)`、`#raw(...)`）：
+# 它们不是正文，页面上也渲染不出来；`#note[` / `#tip[` / `#warn[` 是方括号内容块，不在此列。
+CALL_LINE = re.compile(r'^\s*#([A-Za-z_][\w-]*)\s*\(')
+CONTENT_CALLS = {'note', 'tip', 'warn'}
+
+
+def _call_info(line):
+    """这一行是不是 typst 指令 → (函数名, 未闭合括号深度)；不是就 None。"""
+    m = CALL_LINE.match(line)
+    if not m or m.group(1) in CONTENT_CALLS:
+        return None
+    return m.group(1), line.count('(') - line.count(')')
+
+
+# 只有**表格类**指令要留 TODO：它装的是文字内容，学生要读到。
+# `#mindmap` / `#quote-flow` 这些是老师用 figment 现画的示意图，本来就不在
+# 这个 HTML 的范围内（真实讲次里一节能有 4~5 个），逐个 TODO 会把页面逼成作业现场。
+TODO_DIRECTIVES = ('tbl', 'table', 'grid')
+
+
+def _directive_todo(name):
+    if name not in TODO_DIRECTIVES:
+        return ''
+    return ('TODO typ 指令 #%s：这一段在 typ 里是表格，未自动转换——'
+            '按原稿补成 HTML 表格' % name)
+
+
+
+# ---------------- Typst 表格 → HTML ----------------
+
+def _match_pair(s, i, op='(', cl=')'):
+    """`s[i] == op` → 配对闭括号的下标；找不到返回 -1。"""
+    depth = 0
+    for k in range(i, len(s)):
+        if s[k] == op:
+            depth += 1
+        elif s[k] == cl:
+            depth -= 1
+            if depth == 0:
+                return k
+    return -1
+
+
+def _top_brackets(s):
+    """取出 `s` 里**顶层**的 `[...]` 内容（嵌套括号算在同一段里）。"""
+    out, i, n = [], 0, len(s)
+    while i < n:
+        if s[i] == '[':
+            j = _match_pair(s, i, '[', ']')
+            if j < 0:
+                break
+            out.append(s[i + 1:j])
+            i = j + 1
+        else:
+            i += 1
+    return out
+
+
+def _split_top(s):
+    """按顶层逗号切（括号/方括号里的逗号不算）。"""
+    out, buf, depth = [], [], 0
+    for ch in s:
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            depth -= 1
+        if ch == ',' and depth == 0:
+            out.append(''.join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    if ''.join(buf).strip():
+        out.append(''.join(buf))
+    return [x.strip() for x in out]
+
+
+def _cell(text):
+    inner = inline(text.strip())
+    # Typst 里 `\` 是强制换行；表格单元里常用来分两行
+    return inner.replace('\\', '<br>')
+
+
+def html_table(call):
+    """把 `#tbl(… table.header(...), […] …)` 转成 `<table class="cx-table">`。
+
+    老师的讲次里表格不少（组合数学第 10 讲一讲 6 张），而且都是 `#tbl` 这个
+    自定的包装：`columns:` 给列宽、`table.header(...)` 给表头、其余顶层 `[...]`
+    按行列顺序排。解析失败返回 None（调用方会留一句 TODO，不静默丢）。
+    """
+    try:
+        open_at = call.index('(')
+        close_at = call.rindex(')')
+        inner = call[open_at + 1:close_at]
+        headers = []
+        m = re.search(r'table\.header\s*\(', inner)
+        if m:
+            h0 = m.end() - 1
+            h1 = _match_pair(inner, h0)
+            headers = _top_brackets(inner[h0 + 1:h1])
+            inner = inner[:m.start()] + inner[h1 + 1:]
+        cells = _top_brackets(inner)
+        # 列数：columns: (a, b, c) / columns: 3 / 表头个数
+        ncol = 0
+        m = re.search(r'columns\s*:\s*\(', inner)
+        if m:
+            c0 = m.end() - 1
+            c1 = _match_pair(inner, c0)
+            ncol = len([x for x in _split_top(inner[c0 + 1:c1]) if x])
+        else:
+            m = re.search(r'columns\s*:\s*(\d+)', inner)
+            ncol = int(m.group(1)) if m else 0
+        ncol = ncol or len(headers) or len(cells)
+        if not cells or ncol <= 0:
+            return None
+        out = ['<table class="cx-table">']
+        if headers:
+            out.append('<thead><tr>%s</tr></thead>'
+                       % ''.join('<th>%s</th>' % _cell(h) for h in headers))
+        out.append('<tbody>')
+        for r in range(0, len(cells), ncol):
+            row = cells[r:r + ncol]
+            out.append('<tr>%s</tr>' % ''.join('<td>%s</td>' % _cell(c) for c in row))
+        out.append('</tbody></table>')
+        return '\n'.join(out)
+    except Exception:      # noqa: BLE001 —— 解析失败就交给调用方留 TODO
+        return None
+
+
+TABLE_CALL = re.compile(r'(?m)^[ \t]*#(tbl|table)\s*\(')
+
+
+def stash_tables(text):
+    """把顶层 `#tbl(…)` / `#table(…)` 换成占位符，返回 (文本, [HTML 表格])。
+
+    在**按行解析之前**做：调用可能跨十几行，先整块扣掉，后面的行循环就不用
+    跟踪括号深度了。占位符用控制字符，`blocks()` 不会动它，最后再换回来。
+    """
+    out, tables, i = [], [], 0
+    while True:
+        m = TABLE_CALL.search(text, i)
+        if not m:
+            out.append(text[i:])
+            break
+        out.append(text[i:m.start()])
+        open_at = m.end() - 1
+        close_at = _match_pair(text, open_at)
+        if close_at < 0:
+            out.append(text[m.start():])
+            break
+        call = text[m.start():close_at + 1]
+        html = html_table(call)
+        if html:
+            out.append('\n\x02T%d\x02\n' % len(tables))
+            tables.append(html)
+        else:
+            out.append('\nTODO typ 表格：这一段没能自动转换，按原稿补成 HTML 表格\n')
+        i = close_at + 1
+    return ''.join(out), tables
+
+
+def unstash(html, tables):
+    if not tables or not html:
+        return html
+    for idx, t in enumerate(tables):
+        html = html.replace('\x02T%d\x02' % idx, t)
+    return html
+
 def parse_lesson(typ_text):
-    typ_text = _strip_bom(typ_text)
     """按题号取出「目的 / 思路正文 / 易错块」。
 
-    返回 `{题号: {'name', 'purpose', 'body', 'warns'}}`。认
-    `== A1234 题名` 与其下的「思路类」小节（见 `THINK_SECS`，含 `思路分析`
-    / `思路` / `解题思路` 等别名）与「题意类」小节（`MEAN_SECS`）；
-    其余小节（板书分析 / 代码实现）跳过——图和代码由 build.py 从结构化字段取。
+    **一条题下面可能有好几个讲解小节**，而且名字是内容相关的
+    （`=== 样例拆解：9 种组合怎么算`、`=== 为什么常规做法会崩`、`=== 五步构造`）。
+    v15.20 之前只认「思路类」那一个名字，于是这类真实 typ 整讲**预填 0 字**：
+    组合数学第 10 讲实测 4 题预填 0，而 typ 里明明有 5000 多字讲解。
 
-    填不出来就留空（宁可少填，不要错填）：人看到 TODO 会补，看到错内容会以为是自己的。
+    现在的规则：除了 `题意/目的/考点`（→ purpose）、`代码/板书/图解`（→ 跳过）
+    之外的每个小节，都算正文；内容相关的标题保留成小标题，通用叫法
+    （`关键思路` / `思路` …）不重复加标题。
+
+    填不出来就留空（宁可少填，不要错填）。
     """
+    typ_text, tables = stash_tables(_strip_bom(typ_text))
     out, cur, sec, buf = {}, None, None, []
-    secs = {}                                   # 本题已收集的小节：{类别: 文本}
+    secs = {}                                   # cur -> [(kind, 标题, 文本), …]
 
     def flush():
-        kind = sec_kind(sec) if sec else None
         txt = '\n'.join(buf).strip()
-        if cur and kind and txt:
-            secs.setdefault(cur, {})[kind] = txt
+        if not (cur and txt):
+            return
+        # `sec` 为空 = 题目标题与第一个 `===` 之间的内容（典型是回写插入的
+        # `#warn[…]`、或老师随手写在题号下的说明）。以前这里直接丢掉了。
+        title = sec or ''
+        secs.setdefault(cur, []).append((sec_kind(title) if title else None,
+                                         title, txt))
 
     def emit():
         """本节收尾：把收集到的小节拼成 purpose / body / warns。"""
-        if not cur or cur not in secs:
+        if not cur:
             return
-        got = secs[cur]
-        think = got.get('think', '')
-        mean = got.get('mean', '')
-        rest, warns = _split_callouts(think)
-        paras = [p.strip() for p in re.split(r'\n\s*\n', rest) if p.strip()]
-        purpose = blocks(mean) if mean else ''
-        if not purpose and paras:
-            first = re.sub(r'^\*?(目的|目标|题意)\*?\s*[:：]\s*', '', paras[0])
-            plain = re.sub(r'<[^>]+>', '', blocks(first))
-            # 只有「像一句话题意」才拿来当 purpose：带「目的/题意：」前缀，
-            # 或者本身就短。否则会把整段思路（常见 300~800 字，甚至一个
-            # `#tip[…]` 块）塞进题面卡第一行——比留空更难发现。
-            looks_mean = bool(re.match(r'^\*?(目的|目标|题意)\*?\s*[:：]', paras[0]))
-            if looks_mean or len(plain) <= 120:
-                purpose = blocks(first)
-                paras = paras[1:]
-        if not purpose:
-            # 只有「思路」没有「题意」时，题目卡的第一段会用题面卡兜底；
-            # 这里留空比拿正文首段冒充目的好——那是「思路」，不是「这题让你做什么」。
-            purpose = ''
-        out[cur]['purpose'] = purpose
-        out[cur]['body'] = blocks('\n\n'.join(paras))
-        out[cur]['warns'] = warns
+        items = secs.get(cur, [])
+        # 易错块可能写在**任何**小节里（回写工具就插在第一个 `===` 里），
+        # 所以先把 `#warn` 从每一节里摘出来，再决定这一节是 purpose 还是正文。
+        mean_txts, prose = [], []
+        warns = []
+        for kind, title, txt in items:
+            rest, w = _split_callouts(txt)
+            warns.extend(w)
+            rest = rest.strip()
+            if kind == 'mean':
+                if rest:
+                    mean_txts.append(rest)
+            elif _skip_section(title):
+                continue
+            elif rest:
+                prose.append((kind, title, rest))
+        mean_txt = '\n\n'.join(mean_txts)
+        purpose = blocks(mean_txt) if mean_txt else ''
+        parts = []
+        for kind, title, rest in prose:
+            if not title or (kind == 'think' and _norm_sec(title) in
+                             [_norm_sec(x) for x in GENERIC_THINK]):
+                parts.append(rest)
+            else:
+                parts.append('=== %s\n\n%s' % (title, rest))
+        # 兜底：只有一个正文小节、且它没有标题时，首段够短才当 purpose
+        # （旧行为，保住「=== 关键思路 里第一段写题意」的写法）。
+        if not purpose and len(parts) == 1 and not parts[0].startswith('==='):
+            paras = [p.strip() for p in re.split(r'\n\s*\n', parts[0]) if p.strip()]
+            if paras:
+                first = re.sub(r'^\*?(目的|目标|题意)\*?\s*[:：]\s*', '', paras[0])
+                plain = re.sub(r'<[^>]+>', '', blocks(first))
+                looks_mean = bool(re.match(r'^\*?(目的|目标|题意)\*?\s*[:：]',
+                                           paras[0]))
+                if looks_mean or len(plain) <= 120:
+                    purpose = blocks(first)
+                    parts = ['\n\n'.join(paras[1:])] if paras[1:] else []
+        out[cur]['purpose'] = unstash(purpose, tables) if purpose else purpose
+        out[cur]['body'] = unstash(blocks('\n\n'.join(parts)), tables)
+        out[cur]['warns'] = [unstash(w, tables) for w in warns]
 
+    call_depth = 0
     for ln in typ_text.split('\n'):
+        if call_depth > 0:          # 多行 typst 调用的续行
+            call_depth += ln.count('(') - ln.count(')')
+            continue
+        if ln.lstrip().startswith('#image('):
+            continue                # 图由 build.py 从结构化字段取
+        info = _call_info(ln)
+        if info:
+            name, call_depth = info
+            todo = _directive_todo(name)
+            if todo:
+                buf.append(todo)
+            continue
         mq = re.match(r'^==\s+([A-Za-z]+\d{3,4})\s+(.*)$', ln)
         ms = re.match(r'^===\s+(.*)$', ln)
         if mq:
@@ -304,10 +523,7 @@ def parse_lesson(typ_text):
             buf = []
             sec = ms.group(1).strip()
         elif cur:
-            # `//` 注释不是正文：`// >>> audio-sync:idea:A0612` 这类标记块会出现在
-            # 思路小节里，漏掉的话正文末尾会多出一行「// <<< audio-sync:idea:A0612」
-            # （v15.3 实测：算法四第 11 讲三张卡全带着这行）。代码围栏在
-            # `=== 代码实现` 下，不在思路小节里，所以这里按行丢注释是安全的。
+            # `//` 注释不是正文（`// >>> audio-sync:idea:…` 这类标记块）。
             if ln.lstrip().startswith('//'):
                 continue
             buf.append(ln)
@@ -318,7 +534,7 @@ def parse_lesson(typ_text):
 
 
 def parse_sections(typ_text):
-    typ_text = _strip_bom(typ_text)
+    typ_text, tables = stash_tables(_strip_bom(typ_text))
     """`= 学习目标` / `= 作业布置` / `= 下节预告` 这类一级小节 → HTML 片段。
 
     这三节的正文老师每次都写了（几条目标、作业清单、下讲内容），
@@ -330,10 +546,24 @@ def parse_sections(typ_text):
     def flush():
         if cur:
             body = blocks('\n'.join(buf).strip())
+            body = unstash(body, tables)
             if body.strip():
                 out[cur] = body
 
+    call_depth = 0
     for ln in typ_text.split('\n'):
+        if call_depth > 0:
+            call_depth += ln.count('(') - ln.count(')')
+            continue
+        if ln.lstrip().startswith('#image('):
+            continue
+        info = _call_info(ln)
+        if info:
+            name, call_depth = info
+            todo = _directive_todo(name)
+            if todo:
+                buf.append(todo)
+            continue
         m1 = re.match(r'^=\s+(.+?)\s*$', ln)      # 一级标题（`=` 后必须有空格）
         m2 = re.match(r'^==\s+', ln)
         if m1:

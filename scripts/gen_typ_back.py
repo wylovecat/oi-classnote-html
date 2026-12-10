@@ -61,11 +61,13 @@ def find_html(root, explicit=None):
 
 # ---------------- HTML → Typst ----------------
 
-TYPST_SPECIAL = re.compile(r'([\\#@$<>*])')
+TYPST_SPECIAL = re.compile(r'([\\#@$<>*_^~])')
 
 
 def _text(s):
-    """纯文本的转义：`#` 是代码、`@` 是引用、`<x>` 是 label、`$` 是公式、`*` 是粗体。"""
+    """纯文本的转义：`#` 代码、`@` 引用、`<x>` label、`$` 公式、`*` 粗体、
+    `_`/`^` 上下标、`~` 不换行空格。**真实讲次踩过**：`H_(n-1)` 写进 typ
+    直接 `unclosed delimiter`。"""
     return TYPST_SPECIAL.sub(r'\\\1', s)
 
 

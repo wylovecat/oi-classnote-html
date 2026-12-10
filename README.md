@@ -143,6 +143,7 @@ oi-classnote-html/
 │   ├── gen_typ_draft.py              ★ v15.2：brief → typ 正文草稿；v15.12 起 `--apply` 直接插入
 │   ├── gen_typ_back.py               ★ v15.6：页面里的易错点 → typ 的 #warn（备份 + 跳过已有）
 │   ├── set_warns.py                  ★ v15.8：一份 Markdown 一次写完整讲的易错点（--check 看状态）
+│   ├── set_texts.py                  ★ v15.20：qtag/副标题/图注/首屏 sub 存进 overrides.json（重建不丢）
 │   ├── finish.py                     ★ v15.9：收尾一条命令（构建→回写→重建→校验→编译）
 │   ├── build.py                      配置驱动组装；漏图 exit(1)
 │   ├── cpp_highlight.py              C++ 着色，复刻 typst 配色

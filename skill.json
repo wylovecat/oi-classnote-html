@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.19",
+  "version": "2.9.20",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -26,6 +26,7 @@
       "references/symptoms.md"
     ],
     "scripts": [
+      "scripts/set_texts.py",
       "scripts/_typfile.py",
       "scripts/finish.py",
       "scripts/set_warns.py",
@@ -85,6 +86,18 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.20",
+      "notes": [
+        "v15.20 真跑一讲（算法七第 10 讲 组合数学，用户指到真实课次目录）：4 题 / 12 图件 / 7 张板书图，typ 17.5 KB + 纪要 52 KB；暴露 4 个解析缺陷、2 个回写缺陷",
+        "解析①：老师的题卡是「多个内容相关小节」（=== 题意 / === 卡特兰数：五个模型 / === 三套公式 / === 板书分析 / === 代码实现），不是单个「思路分析」；旧版整讲预填 0 字。现在除题意/代码/板书/图解外的每个小节都算正文，内容相关标题保留为小标题，通用叫法不重复加",
+        "解析②：题号与第一个 === 之间的文字（回写插入的 #warn）以前被丢掉；现在按「无标题正文」收集。解析③：#warn 写在 === 题意 里也能识别（每节先摘易错块再分类）。解析④：typst 表格 #tbl(...) 整块转成 <table class=\"cx-table\">（table.header→thead、顶层 [...]→单元格、columns:→列数、$…$→code、\\→br）；#mindmap/#quote-flow 这类 figment 示意图不再逐个留 TODO",
+        "回写①：gen_typ_back 的转义补上 `_` `^` `~`——真实易错点里的 H_(n-1) 写进 typ 会 unclosed delimiter；复演固定文案带 H_(n-1)，编译判据每轮覆盖",
+        "回写②：qtag / PART 副标题 / 图注 / 首屏 sub / 摘要只存在于 HTML，finish 重建会冲掉；新增 .build/overrides.json + scripts/set_texts.py（--qtag/--part-sub/--fig-note/--sub/--description），scaffold 重建时自动套用",
+        "finish：typst 编译失败若归因于依赖包（figs.typ 的 @preview/figment:0.14.0 已不存在）降级为「typst 跳过（依赖包不可用）」，只有语法错误才判红",
+        "真跑账：bootstrap 0.2 s / 预填 4 卡 3438 字（修前 0）/ TODO 14→3→0 / iterate --fast 0.3 s（冷 1.1 s）/ finish 4.0 s；真实笔记根 82 份 348 题，能预填 178 题（46 份），硬问题 0"
+      ]
+    },
     {
       "version": "2.9.19",
       "notes": [
