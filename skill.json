@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.22",
+  "version": "2.9.23",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -86,6 +86,15 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.23",
+      "notes": [
+        "v15.23 第四讲真跑（算法六第 11 讲 背包DP）：富 typ（5 题都有 思路分析/#warn/板书图）——bootstrap 0.5 s、预填 5 卡 1959 字、TODO 仅 2 个 qtag（set_texts 覆盖后 0）、finish 2.6 s 全绿",
+        "真实 PDF 导出验证：iterate --pdf 3.0 s，18 页 / 209.9×297 mm / 越界 0 / 图片对象 6（与 typ 启用 6 张一致）；产物 2.0 MB、联系图 18 页一张",
+        "打印体检三条提醒均为已知取舍：末页稀疏、第 14 页半空（38%，avoid 块被推走）、多页板书图 >45% 页高（board_h=140mm 偏高，页数虚高）——SKILL 第 8 步的取舍说明",
+        "确认 v15.10 的浏览器发现逻辑在真实讲次生效：--pdf 直接找到 playwright 的 chromium"
+      ]
+    },
     {
       "version": "2.9.22",
       "notes": [

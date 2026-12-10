@@ -1511,7 +1511,7 @@ python scripts/verify.py x.html --typ 课堂笔记.typ | grep -E '✗|!'
 # 默认：不出 PDF
 python scripts/iterate.py
 
-# 确实有人要打印（发版前先验一次：python scripts/rehearse.py --full --pdf）
+# 确实有人要打印（真实产物实测：18 页 / 3 s，见 CHANGELOG v15.23）
 python scripts/iterate.py --pdf
 ```
 
