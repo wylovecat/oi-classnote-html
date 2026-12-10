@@ -135,6 +135,10 @@ def latex_to_text(s: str) -> str:
     s = re.sub(r'\\(?:text|mathrm|mathit)\{([^{}]*)\}', r'\1', s)
     for pat, rep in SYMBOLS:
         s = re.sub(pat, rep, s)
+    # 兜底：符号表没覆盖到的 `\cmd`（`\gcd` / `\lcm` / `\sin`…）去掉反斜杠，
+    # 留可读的函数名。以前这类残留会让整张卡判红、拒绝写盘（A1663 实测）；
+    # 函数名本身是通用写法，去掉反斜杠不影响理解。
+    s = re.sub(r'\\([a-zA-Z]+)', r'\1', s)
     # 上标：^5 / ^{12}
     s = re.sub(r'\^\{([^{}]*)\}', _sup, s)
     s = re.sub(r'\^(\w)', _sup, s)
@@ -370,6 +374,11 @@ def parse(md_path: str) -> dict:
     hint = sec.get('提示', '')
 
     desc, inp, outp, hint = (strip_md_media(x) for x in (desc, inp, outp, hint))
+    # 块级公式 `$$ … $$`（LaTeX cases / 分式）转不成纯文本。以前整张卡被判残留物、
+    # 拒绝写盘，于是只能手写四行（v14.1 的 A1663 就是这样）。现在换成一句占位：
+    # 卡片仍然可用（输入/输出/范围都在），公式本身在题面里，学生看原题。
+    desc, inp, outp, hint = (re.sub(r'\$\$.*?\$\$', '（公式见原题）', x, flags=re.S)
+                             for x in (desc, inp, outp, hint))
     return {
         'id': qid,
         'name': name,

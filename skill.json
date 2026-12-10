@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.25",
+  "version": "2.9.27",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -23,7 +23,8 @@
       "references/typst-notes-format.md",
       "references/html-structure.md",
       "references/pitfalls.md",
-      "references/symptoms.md"
+      "references/symptoms.md",
+      "references/real-runs.md"
     ],
     "scripts": [
       "scripts/set_texts.py",
@@ -86,6 +87,18 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.27",
+      "notes": [
+        "v15.26 七、八讲真跑（算法五第 11 讲 多源最短路 / 算法七第 12 讲 状压DP）：预填 5357 / 1524 字，默认一轮 4.2 / 3.6 s",
+        "v15.26 修①：fig_preview 的「字叠字」用元素盒子量文字（<i> 被撑到 67px 盖住隔壁 H=5，字形不重叠）→ 改用 Range 的文本矩形（C45）",
+        "v15.26 修②：学习目标 兜底短文本只认「模板占位」这一种确证（含 …… / ... 就不用）；首版用「必须提到题名/标题二元组」，把「状压 DP」vs「状态压缩」误判成不是本讲（D36）；整句超 56 字时取第一个分句当 sub",
+        "v15.27 第九讲真跑（算法七第 9 讲 容斥）：A1663 题面卡的 $$…$$ 块级公式与行内 \\gcd 让生成器判残留、拒写；现在块级公式换成「（公式见原题）」、未在符号表的 \\cmd 去掉反斜杠保留函数名（C46）；该讲 bootstrap 完即 TODO 0（预填 4 卡 2860 字），iterate 4.0 s、finish 2.4 s",
+        "v15.27 第十讲真跑（算法四第 12 讲 倍增/ST）：预填 5 卡 2809 字、只补 1 个 qtag；iterate 3.5 s、finish 2.3 s",
+        "新增 references/real-runs.md：十讲真实讲次的形态/预填/暴露问题/修复版本对照表",
+        "十讲逐讲重跑全绿；rehearse --variants、selftest --prefill 通过"
+      ]
+    },
     {
       "version": "2.9.25",
       "notes": [

@@ -94,7 +94,14 @@ CHECK_JS = r"""
       const s = getComputedStyle(el);
       return s.display !== 'none' && el.children.length === 0 &&
              (el.textContent || '').trim().length >= 1;
-    }).slice(0, 240).map(el => el.getBoundingClientRect());
+    }).slice(0, 240).map(el => {
+      // 用 **文本 Range** 而不是元素的盒子：`<i>` 之类可能被撑成 67px 宽，
+      // 盒子和隔壁的 `H=5` 重叠，但字形其实离得远（真实讲次实测的假阳性）。
+      const rg = document.createRange();
+      rg.selectNodeContents(el);
+      const r = rg.getBoundingClientRect();
+      return (r.width > 0 ? r : el.getBoundingClientRect());
+    });
     let overlap = 0;
     for (let a = 0; a < texts.length; a++) {
       for (let b2 = a + 1; b2 < texts.length; b2++) {

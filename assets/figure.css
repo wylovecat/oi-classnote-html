@@ -122,9 +122,12 @@ figure.dv svg{overflow:visible}
    `color`（`.codebox pre{color:#c9dcf0}`），所以默认继承、只给已知深色容器补浅色。 */
 figure.dv pre code{background:none;padding:0;border:0;border-radius:0;
   font-size:inherit;color:inherit}
-/* 默认用**零特异性**，让纪要自己的 `.flip-card pre{color:…}` 这类规则赢：
-   纪要给深色容器配了浅色字，我们不该用 `figure.dv pre` 去盖掉它（v15.22）。 */
-:where(figure.dv pre){color:inherit}
+/* 默认用**低特异性**（:where 贡献 0）给浅色字，同时让纪要自己的
+   `.flip-card pre{color:…}` 这类规则赢：图件里的 pre 基本都在深色底上，
+   但换用成品字体后可能出现「深底深字」，所以默认浅色；纪要怎么配就怎么配。
+   （v15.22 曾用 `color:inherit`，结果纪要没写 color 的深底 pre 又变深字——
+   算法五第 11 讲 `tag-update-rules` 实测对比度 1.14。） */
+:where(figure.dv) pre{color:var(--code-ink)}
 /* 深色代码容器：这些类名下 `pre` 的底色是深的，字必须浅。
    `.codewrap` 来自真实讲次的纪要（算法七第 11 讲实测）；新容器漏了会被
    `browser_check` 的对比度判据点名。 */

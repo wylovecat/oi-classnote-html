@@ -361,7 +361,22 @@ def _plain(html_text):
     return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', html_text or '')).strip()
 
 
-def lesson_short_texts(pre_secs):
+def _is_placeholder(text):
+    """这段「学习目标」是不是模板占位。
+
+    真实讲次（算法五第 12 讲）里 AI 写入的段落是
+    `掌握 …… 的原理与适用场景能独立实现 …… 模板并分析复杂度` —— 整句都是模板，
+    拿它当首屏 sub / 摘要，页面上就是一堆省略号。
+
+    只认这**一种**证据（`……` / `...` 占位），不做主题词匹配：
+    v15.26 试过「必须提到题名或标题二元组」，结果把「状压 DP」vs「状态压缩」
+    这种同义写法误判成「不是本讲」，把好目标也跳过了。
+    """
+    t = re.sub(r'<[^>]+>', '', text or '')
+    return '……' in t or '...' in t
+
+
+def lesson_short_texts(pre_secs, questions=None, title=''):
     """首屏 sub 与 description：typ 的「学习目标 / 知识纲要」里本来就有。
 
     v15.3：这两处以前永远是 `TODO 一句话概括这一讲的主线`——而同一句话，
@@ -374,6 +389,9 @@ def lesson_short_texts(pre_secs):
     """
     goal = pre_secs.get('学习目标') or pre_secs.get('教学目标') or ''
     outline = pre_secs.get('知识纲要') or ''
+    # 学习目标可能是模板占位（AI 写入的段落没更新）：占位就不用来兜底。
+    if goal and _is_placeholder(goal):
+        goal = ''
 
     def first_item(html_text):
         li = re.search(r'<li[^>]*>(.*?)</li>', html_text or '', re.S)
@@ -393,6 +411,18 @@ def lesson_short_texts(pre_secs):
                 break
         if sub:
             break
+    if not sub:
+        # 整句太长时退一步取**第一个分句**：`说清状压 DP 的两个硬门槛——数量少…`
+        # 的 `说清状压 DP 的两个硬门槛` 本身就是一句合格的副标题（真实讲次：
+        # 算法七第 12 讲 / 算法五第 11 讲都是这种写法）。分句是完整语义，不加省略号。
+        for src in (first_item(goal), first_item(outline)):
+            for clause in re.split(r'[——，,；;：:]', src):
+                clause = clause.strip('。；; ')
+                if 12 <= len(clause) <= 50:
+                    sub = clause
+                    break
+            if sub:
+                break
 
     desc = ''
     for src in (_plain(outline), _plain(goal)):
@@ -845,7 +875,9 @@ def main():
             files['lesson.css'] = lesson_css().rstrip() + '\n\n' + _cur
     else:
         files['lesson.css'] = lesson_css()
-    sh_sub, sh_desc = lesson_short_texts(pre_secs) if a.prefill else ('', '')
+    sh_sub, sh_desc = (lesson_short_texts(pre_secs, info['questions'],
+                                          info.get('title', ''))
+                       if a.prefill else ('', ''))
     sh_sub = ov.get('sub') or sh_sub
     sh_desc = ov.get('description') or sh_desc
     cfg = build_json(info, figs, questions, spec_ids, cfg_path, read(typ_path),
