@@ -171,6 +171,29 @@ def build_app_js(recap_html):
 # ---------------- HTML 生成 ----------------
 
 
+def _norm_text(html_or_text):
+    """比「题意是否重复」用：去标签、去空白与中文标点。"""
+    t = re.sub(r'<[^>]+>', '', html_or_text or '')
+    t = htmllib.unescape(t)
+    return re.sub(r'[\s，。、；：·（）()【】"“”‘’\'.,;:]+', '', t)
+
+
+def _same_meaning(a, b):
+    """两句话是不是在说同一件事：互相包含，或字符级相似度 ≥ 0.85。
+
+    用 `difflib` 而不是「完全相等」：题面卡的任务行来自班测原文，教师 typ 的
+    「题意」是自己复述的，两者几乎不会逐字相同（本讲：`非负序列` vs
+    `非负整数序列`），但显然是同一句。
+    """
+    import difflib
+    na, nb = _norm_text(a), _norm_text(b)
+    if not na or not nb:
+        return False
+    if na in nb or nb in na:
+        return True
+    return difflib.SequenceMatcher(None, na, nb).ratio() >= 0.85
+
+
 def qhead(qid, qname, tag=None):
     """题头。`tag` 是那句「这题考什么」的短标签（v15.3 预填）。
 
@@ -202,7 +225,7 @@ def img_details(img_keys, imgs_by_key):
 
 
 def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None, tag=None,
-                  warn_draft=None):
+                  warn_draft=None, spec_task=None):
     """一张题卡的完整骨架：题意 → 思路 → 图解 → 易错 → 代码 → 板书。
 
     `pre` 是 `typst_html.parse_lesson()` 里这道题的那一项（v14）：
@@ -213,10 +236,17 @@ def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None, tag=None
     L = []
     L.append('\n  <section class="mod" id="%s">' % qid.lower())
     L.append(qhead(qid, qname, tag))
-    if pre.get('purpose'):
+    purpose = pre.get('purpose')
+    # 题面卡的「任务」行和 typ 的「题意」往往是同一句话（班测原文 vs 老师复述）。
+    # 两段挨着出现时，页面上就是同一句写两遍；能判成同一句就只留题面卡那一行，
+    # 并且**不再留一个「题意」TODO**——任务行已经把这句写了。
+    merged = bool(purpose and spec_task and _same_meaning(purpose, spec_task))
+    if merged:
+        purpose = ''
+    if purpose:
         L.append('    <!-- prefill：以下三段摘自 typ 的「思路分析」，交付前核对一遍 -->')
-        L.append('    %s' % pre['purpose'])
-    else:
+        L.append('    %s' % purpose)
+    elif not merged:
         L.append('    ' + todo('题意', '一句话说清这题让你做什么（1~2 句，别抄题面）'))
     if spec_ok:
         L.append('\n<!--__SPEC_%s__-->\n' % qid)
@@ -574,6 +604,14 @@ def main():
     figs = assign_figures(load_figures(svg_dir), info['questions'])
     spec_ids = {os.path.basename(p).split('.')[0]
                 for p in glob.glob(os.path.join(spec_dir, '*.spec.html'))}
+    # 题面卡的「任务」行：用来判断它和 typ 的「题意」是不是同一句话（v15.14）
+    spec_tasks = {}
+    for p in glob.glob(os.path.join(spec_dir, '*.spec.html')):
+        qid = os.path.basename(p).split('.')[0]
+        m = re.search(r'<span class="spec-k">任务</span>\s*'
+                      r'<span class="spec-v">(.*?)</span>', read(p), re.S)
+        if m:
+            spec_tasks[qid] = m.group(1)
     recap_html = read(recaps[-1])
     app_js, app_note = build_app_js(recap_html)
     if a.prefill:
@@ -646,7 +684,8 @@ def main():
                                           q in spec_ids,
                                           pre.get(q),
                                           tags.get(q),
-                                          warn_draft.get(q)))
+                                          warn_draft.get(q),
+                                          spec_tasks.get(q)))
             # 这个 PART 还分到了 PART 级的图？那说明它既有题又有理论段，
             # 把理论图单独起一段放，别丢。
             extra = fig_by_part.get(pname, [])
@@ -848,6 +887,12 @@ def main():
         if n_draft:
             print('  易错点草稿：%d 张卡（摘自纪要，改写成 ①②③ 后删掉「草稿」；'
                   'verify 会拦）' % n_draft)
+        n_merged = sum(1 for q, _, _ in questions
+                       if pre.get(q, {}).get('purpose') and spec_tasks.get(q)
+                       and _same_meaning(pre[q]['purpose'], spec_tasks[q]))
+        if n_merged:
+            print('  题意与题面卡「任务」重复：%d 处只保留题面卡那一行（页面上同一句不再写两遍）'
+                  % n_merged)
         print('  预填 %d 张卡（题干/思路/易错摘自 typ，共约 %d 字，待核对）%s'
               % (len(got), chars,
                  '' if got else '—— typ 里没解析出「思路分析」，检查小节名'))

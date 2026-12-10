@@ -210,6 +210,10 @@ def main():
     # 页面上要看到这段文字，且**不能**出现 id="a0003" 的空卡（v15.5）。
     page = open(htmls[0], encoding='utf-8').read() if htmls else ''
     hint_ok = ('作业提示（选做）' in page and 'id="a0003"' not in page)
+    # 题面卡的「任务」与 typ 的「题意」几乎同句时，页面上只留一行（v15.14）。
+    # 夹具 A0001 的 purpose 写「非负序列」，班测任务是「非负整数序列」——
+    # 判成同一句后，前者不该出现在页面上。
+    merged_ok = ('非负整数序列' in page and '非负序列和目标' not in page)
 
     # 「无图纪要」变体：真实课堂里会有纯文字的一讲（没有图解 / Demo）。
     # 它以前会让 bootstrap 直接死在 extract_figures 的「没有 figure」上。
@@ -322,6 +326,7 @@ def main():
         ('草稿未改写时 finish 会停', gate_ok, '反向测试'),
         ('set_warns 批量写入', n_fill >= 1, '%d 题' % n_fill),
         ('作业提示按小节渲染', hint_ok, '不算题卡'),
+        ('题意与题面卡不重复', merged_ok, '同一句只留一行'),
         ('易错点写回 typ', wrote, '%d 题' % n_back),
         ('回写内容出现在重建后的页面', round_trip, ''),
         ('回写后从 typ 重建仍全绿', ok2, ''),
