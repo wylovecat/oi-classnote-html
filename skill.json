@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.20",
+  "version": "2.9.21",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -86,6 +86,16 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.21",
+      "notes": [
+        "v15.21 第二讲真跑（算法七第 11 讲 计数 DP，typ 是上一轮已回写的形态：题号下直接是 *题意*/*归类*/… 段落 + #warn，没有 === 小标题）",
+        "验证上一轮解析修复：bootstrap 0.5 s 预填 3 卡 3896 字、TODO 仅 1 个 qtag；finish 2.8 s（回写/重建/校验全绿、typst 通过）；默认一轮 4.2 s / 10 个 figure / 逐图几何 0 异常",
+        "真跑抓到一处浏览器层缺陷：pipe-space-rolling 示意图里的浅底裸 <pre>（容器 .codewrap 是浅色）被 assets/figure.css 的全局 `figure.dv pre{color:var(--code-ink)}` 强制成浅色字，对比度 1.14；旧产物同样存在",
+        "修法：figure.dv pre 默认 color:inherit，只给已知深色容器（.codewrap/.codebox/.code/.demo-code/.cmds/内联背景）补浅色；漏掉的容器由 browser_check 的对比度判据点名（A17）",
+        "pitfalls 新增 A17 与一条清单；CHANGELOG v15.21 记录两讲真跑各自暴露的问题类型"
+      ]
+    },
     {
       "version": "2.9.20",
       "notes": [

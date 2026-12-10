@@ -106,10 +106,24 @@ figure.dv .codehead{font-family:var(--mono);font-size:11.6px;font-weight:700;let
    而 verify 全绿、PDF 也不报错 —— 属于只能靠肉眼看图发现的那一类。
 
    修法：在 figure 的 pre 里把 `code` 还原成纯文本（去掉底、内边距、圆角），
-   并让裸 `pre` 也继承深色代码块的浅色字（否则 pre 里没包 code 的文字仍是深色）。 */
+   并让**深色代码块里的裸 `pre`** 用浅色字（否则没包 code 的文字仍是深色）。
+
+   v15.21 修正：这条不能对所有 `pre` 生效。真实讲次（算法七第 11 讲）的
+   `pipe-space-rolling` 图里有一个**浅色底**的裸 `<pre>`（示意图里的半段代码），
+   被强制成浅色字后对比度 1.14 —— 浏览器层直接判红。深色代码块本身都自带
+   `color`（`.codebox pre{color:#c9dcf0}`），所以默认继承、只给已知深色容器补浅色。 */
 figure.dv pre code{background:none;padding:0;border:0;border-radius:0;
   font-size:inherit;color:inherit}
-figure.dv pre{color:var(--code-ink)}
+figure.dv pre{color:inherit}
+/* 深色代码容器：这些类名下 `pre` 的底色是深的，字必须浅。
+   `.codewrap` 来自真实讲次的纪要（算法七第 11 讲实测）；新容器漏了会被
+   `browser_check` 的对比度判据点名。 */
+figure.dv .codewrap pre,
+figure.dv .codebox pre,
+figure.dv .code pre,
+figure.dv .demo-code pre,
+figure.dv .cmds pre,
+figure.dv pre[style*="background"]{color:var(--code-ink)}
 /* `pre.code` 是浅底那条，字色必须回到深色，别被上面那句带跑 */
 figure.dv pre.code{color:#1f2327}
 

@@ -439,6 +439,24 @@ initial（`border-color: currentColor` 看着还行、`color` 直接变黑）。
 
 ---
 
+### A17 「深色代码块里的裸 pre 要浅色字」被写成了全局规则（v15.21 新增）
+
+**症状**：`browser_check` 报 `pre.` 对比度 1.14。图件里一段代码几乎看不见，
+而 `verify`、`typst` 全绿。
+
+**根因**：`assets/figure.css` 里有一句全局的 `figure.dv pre{color:var(--code-ink)}`
+（浅色字），本意是修 A7 那一族——深色代码块里没包 `<code>` 的裸 `pre` 仍是深色字。
+但真实讲次的示意图里有一个**浅底**的裸 `pre`（`pipe-space-rolling`，容器
+`.codewrap` 是浅色），于是浅字浅底。
+
+**修法**：默认 `inherit`，只给已知深色容器（`.codewrap` / `.codebox` / `.code` /
+`.demo-code` / `.cmds` / 带内联背景的 `pre`）补浅色字。漏掉的容器会被对比度判据
+点名——这条判据的价值就在这里。
+
+**教训**：为了修一类「深底深字」而加全局规则，会造出对称的「浅底浅字」。
+**默认应该是继承**，例外逐个点名；点不全时要有判据兜底（对比度）。
+
+
 ## B 类：会让成品不可用
 
 ### B0 改稿漏删 `</div>`，整张卡的代码被挤出卡片（v6 新增）
@@ -2599,6 +2617,7 @@ cat warns.md | python scripts/set_warns.py --root . --stdin
       有人可能打印 → 必须跑完整流程（半空页只有打印层看得见）
 - [ ] 从纪要抄来的 `app.js` 删掉了「给所有 `pre.code` 重新着色」那一段，复制按钮能点（见 D12）
 - [ ] `progress.py` 报的那一档**写在交付说明里**（草稿档 / 讲透档，见 D13）
+- [ ] 图件里没有「浅底浅字」：`browser_check` 的对比度项全绿（见 A17）
 - [ ] 题卡开头没有「题意」与「任务」同一句写两遍（见 D33）
 - [ ] 手写的 qtag / PART 副标题 / 图注已进 `.build/overrides.json`，重建后还在（见 D35）
 - [ ] 回写后 `typst compile` 没有因 `_` `^` 转义报 `unclosed delimiter`（见 C42）
