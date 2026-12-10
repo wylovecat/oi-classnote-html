@@ -241,6 +241,15 @@ GENERIC_THINK = ('思路分析', '思路', '解题思路', '关键思路', '核�
                  '讲解', '题解')
 
 
+WARN_SECTION = ('易错', '常见错误', '踩坑', '坑点')
+
+
+def _is_warn_section(title):
+    """老师会单独写一个 `=== 易错点` 小节（真讲次：算法四第 11 讲，6 个）。
+    它是易错块的**正文形式**，要变成 `.callout.warn`，而不是混进思路正文。"""
+    return any(k in (title or '') for k in WARN_SECTION)
+
+
 def _skip_section(title):
     """不是讲解正文的小节：图由 build.py 取，代码逐字比对，都不该进正文。"""
     t = re.sub(r'\s+', '', title or '')
@@ -462,6 +471,9 @@ def parse_lesson(typ_text):
                     mean_txts.append(rest)
             elif _skip_section(title):
                 continue
+            elif rest and _is_warn_section(title):
+                # `=== 易错点` 这种正文小节 → 易错块（别在页面上出现两次）
+                warns.append(_callout('warn', rest))
             elif rest:
                 prose.append((kind, title, rest))
         mean_txt = '\n\n'.join(mean_txts)
@@ -573,9 +585,14 @@ def parse_sections(typ_text):
             flush()
             cur, buf = m1.group(1).strip(), []
         elif m2:
-            # `= 作业布置` 里的 `== A0912 …（作业提示）` 是提示、不是题卡：
-            # 它不结束本节，降一级当小标题，正文照常收集（v15.5，见 typ_skeleton.HINT_PARTS）。
-            if any(h in (cur or '') for h in HINT_PARTS):
+            # `==` 二级标题有两种：
+            #   · 题目（`== A1234 题名`）→ 本节结束，走 parse_lesson；
+            #   · 不是题目（`== 内容提要` / `== 图解` / 作业提示）→ **留在本节**，
+            #     降一级当小标题。真实讲次（算法四第 11 讲）的 `= 学习目标` 下面是
+            #     `== 内容提要` + 一串 bullet；旧实现一见到 `==` 就截断，
+            #     「学习目标」整节成了空，页面上多一个「TODO 学习目标：这一段的内容」。
+            if not re.match(r'^==\s+[A-Za-z]+\d{3,4}\b', ln) \
+                    or any(h in (cur or '') for h in HINT_PARTS):
                 buf.append('===' + ln[2:])
             else:
                 flush()
