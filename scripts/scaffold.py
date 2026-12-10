@@ -171,7 +171,20 @@ def build_app_js(recap_html):
 # ---------------- HTML 生成 ----------------
 
 
-def qhead(qid, qname):
+def qhead(qid, qname, tag=None):
+    """题头。`tag` 是那句「这题考什么」的短标签（v15.3 预填）。
+
+    v15.3 之前永远是 `TODO 标签`：五道题五处手写，而纪要的小节标题里
+    往往已经写着那句（`3.1越狱：正难为反`）。预填只取**直接命中题名**的
+    小节标题，拿不准仍然留 TODO——标签写在卡片最显眼的位置，填错比空着显眼。
+    """
+    if tag:
+        return ('    <div class="qhead">\n'
+                '      <!-- prefill：qtag 取自纪要小节标题，按课堂语气改一眼 -->\n'
+                '      <span class="qid">%s</span>\n'
+                '      <h3 class="qtitle">%s</h3>\n'
+                '      <span class="qtag">%s</span>\n'
+                '    </div>\n' % (qid, htmllib.escape(qname), htmllib.escape(tag)))
     return ('    <div class="qhead">\n'
             '      <span class="qid">%s</span>\n'
             '      <h3 class="qtitle">%s</h3>\n'
@@ -188,7 +201,7 @@ def img_details(img_keys, imgs_by_key):
             '    </details>\n' % body)
 
 
-def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None):
+def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None, tag=None):
     """一张题卡的完整骨架：题意 → 思路 → 图解 → 易错 → 代码 → 板书。
 
     `pre` 是 `typst_html.parse_lesson()` 里这道题的那一项（v14）：
@@ -198,7 +211,7 @@ def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None):
     pre = pre or {}
     L = []
     L.append('\n  <section class="mod" id="%s">' % qid.lower())
-    L.append(qhead(qid, qname))
+    L.append(qhead(qid, qname, tag))
     if pre.get('purpose'):
         L.append('    <!-- prefill：以下三段摘自 typ 的「思路分析」，交付前核对一遍 -->')
         L.append('    %s' % pre['purpose'])
@@ -274,10 +287,119 @@ def _first_sentence(html_text, limit=44):
     li = re.search(r'<li[^>]*>(.*?)</li>', src, re.S)
     if li:
         src = li.group(1)
-    t = re.sub(r'<[^>]+>', '', src)
+    # 先把 HTML 实体还原再当纯文本：`&` 在 typ 里写成 `& all`，typst_html 转义成
+    # `&amp;`；这里若不再还原，part_section 会二次转义成 `&amp;amp;`，
+    # 副标题上直接显示「&amp; all」（v15.3 实测算法四第 11 讲「知识纲要」）。
+    t = htmllib.unescape(re.sub(r'<[^>]+>', '', src))
     t = re.sub(r'\s+', ' ', t).strip()
-    m = re.match(r'.{6,%d}?[。！？；]' % limit, t)
-    return (m.group(0) if m else t[:limit]).strip()
+    # 只用句号 / 问号 / 叹号断句：分号是句子内部的分隔（「…；优化方向是…」），
+    # 拿它断会得到一句以「；」结尾的副标题（v15.3 实测）。断不出来就按标点截，
+    # 并补省略号——旧写法 `t[:limit]` 会留下「…知道 13!」这种看着像句子的半句。
+    m = re.match(r'.{6,%d}?[。！？]' % limit, t)
+    return (m.group(0) if m else _clip(t, limit)).strip()
+
+
+def _clip(t, limit, ellipsis='…'):
+    """截到 `limit` 字，尽量断在标点上——别把「知道 13!」这种半句当首屏副标题。"""
+    t = re.sub(r'\s+', ' ', (t or '')).strip().strip('。；;')
+    if len(t) <= limit:
+        return t
+    head = t[:limit]
+    m = re.search(r'[，、：；,;][^，、：；,;]*$', head)
+    if m and m.start() >= limit * 0.5:
+        head = head[:m.start()]
+    return head.rstrip('，、：；,; ') + ellipsis
+
+
+def _plain(html_text):
+    return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', html_text or '')).strip()
+
+
+def lesson_short_texts(pre_secs):
+    """首屏 sub 与 description：typ 的「学习目标 / 知识纲要」里本来就有。
+
+    v15.3：这两处以前永远是 `TODO 一句话概括这一讲的主线`——而同一句话，
+    老师已经在 typ 的 `= 学习目标` / `= 知识纲要` 里写过了。
+
+    两条纪律（都来自「宁可空着，也别填半句」）：
+      · **整句才填**：sub 只取长度 ≤ 56 字的整句，超了就退回 TODO。
+        按字数硬截会在首屏留下「…理解方案数为 n!…」这类断在半句的副标题。
+      · description 用整句拼到 110 字以内，不按字符切。
+    """
+    goal = pre_secs.get('学习目标') or pre_secs.get('教学目标') or ''
+    outline = pre_secs.get('知识纲要') or ''
+
+    def first_item(html_text):
+        li = re.search(r'<li[^>]*>(.*?)</li>', html_text or '', re.S)
+        src = li.group(1) if li else (html_text or '')
+        return _plain(src)
+
+    def sentences(text):
+        return [x.strip() for x in re.findall(r'[^。！？；]+[。！？；]?', text or '')
+                if x.strip()]
+
+    sub = ''
+    for src in (first_item(goal), first_item(outline)):
+        for sent in sentences(src):
+            clean = sent.strip('。；; ')
+            if 12 <= len(clean) <= 56:
+                sub = clean
+                break
+        if sub:
+            break
+
+    desc = ''
+    for src in (_plain(outline), _plain(goal)):
+        acc = ''
+        for sent in sentences(src):
+            if not acc and len(sent) > 120:
+                acc = _clip(sent, 120)
+                break
+            if len(acc) + len(sent) > 120:
+                break
+            acc += sent
+        desc = acc.strip()
+        if desc:
+            break
+    return sub, desc
+
+
+def qtag_map(recap_html, questions):
+    """题号 → 「这题考什么」短标签：只取**标题直接命中题名**的纪要小节。
+
+    纪要的小节标题常常就是那句考点（`3.1越狱：正难为反`、`1.2 还是全排列：
+    每行还有限制`），而 qtag 以前固定是 `TODO 标签`。规则三条：
+      1. 这个小节必须**直接**归到该题（不是随 PART 继承来的）；
+      2. 去掉序号与题名后剩下的那段才是标签（冒号后面的部分）；
+      3. 剩下的与题名同义、或长到 24 字，就不填——宁可空着。
+    """
+    import gen_brief
+    out = {}
+    if not recap_html:
+        return out
+    secs = gen_brief.assign_sections(gen_brief.recap_sections(recap_html), questions)
+    names = {q: nm for q, nm, _s in questions}
+    for sec in secs:
+        q = sec.get('q')
+        if not q or q in out:
+            continue
+        qq, sc = gen_brief._title_score(sec['title'], questions)
+        if qq != q or sc < 2:
+            continue
+        # 去掉前缀序号 / 题号 / 「Part 2」：`3.1越狱：正难为反`、`A0612 全排列`、
+        # `Part 2 快速幂` 都要剥干净，否则标签会变成「A0612 全排列」这种没信息量的串。
+        t = re.sub(r'^\s*(?:Part\s*\d+|[A-Za-z]\d{3,4}|\d+(?:\.\d+)*)'
+                   r'[\s、.．:：\-]*', '', sec['title'], flags=re.I)
+        segs = [x.strip() for x in re.split(r'[：:]', t) if x.strip()]
+        cand = segs[-1] if len(segs) > 1 else t
+        cand = cand.strip(' ·-—')
+        if not cand or len(cand) > 24:
+            continue
+        nc = gen_brief.norm_q(cand)
+        if nc and nc == gen_brief.norm_q(names.get(q, '')):
+            continue
+        out[q] = cand
+    return out
 
 
 def part_section(idx, name, body, sub=''):
@@ -328,7 +450,8 @@ def generic_section(name, figs, img_keys, pre_body=''):
 # ---------------- build.json ----------------
 
 
-def build_json(info, figs, questions, spec_ids, cfg_path, shell_text):
+def build_json(info, figs, questions, spec_ids, cfg_path, shell_text,
+               sh_sub='', sh_desc=''):
     title = info.get('title') or ''
     course = info.get('course') or ''
     m = re.match(r'^(第\s*\d+\s*讲)\s*[·:： ]?\s*(.*)$', title)
@@ -361,8 +484,9 @@ def build_json(info, figs, questions, spec_ids, cfg_path, shell_text):
             # 时间就是 typ 的 date 字段，目录首项就是第一个 PART 的名字。
             # 以前这三处也是 `TODO …`，人得回头翻 typ 再填一遍。
             'kicker': 'ALGO NOTE · %s · %s' % (course, topic or 'TODO 主题'),
-            'sub': 'TODO 一句话概括这一讲的主线（30~50 字）',
-            'description': 'TODO 给搜索引擎 / 分享卡片看的摘要（80~120 字）',
+            # v15.3：能从 typ 的「学习目标 / 知识纲要」里取到就不留 TODO
+            'sub': sh_sub or 'TODO 一句话概括这一讲的主线（30~50 字）',
+            'description': sh_desc or 'TODO 给搜索引擎 / 分享卡片看的摘要（80~120 字）',
             'meta': {'教师': '吴老师'},
             'date': shell_date or 'TODO 年月',
             'toc_first': (info['parts'][0] if info.get('parts') else 'TODO 首项'),
@@ -433,7 +557,9 @@ def main():
     figs = assign_figures(load_figures(svg_dir), info['questions'])
     spec_ids = {os.path.basename(p).split('.')[0]
                 for p in glob.glob(os.path.join(spec_dir, '*.spec.html'))}
-    app_js, app_note = build_app_js(read(recaps[-1]))
+    recap_html = read(recaps[-1])
+    app_js, app_note = build_app_js(recap_html)
+    tags = qtag_map(recap_html, info['questions']) if a.prefill else {}
 
     # ---- 图：typ 里每张图 → 一个键；题卡的进板书，section 的进对应 PART ----
     cfg_path = []
@@ -494,7 +620,8 @@ def main():
                                           code_keys.get(q, []),
                                           img_keys_by_q.get(q, []),
                                           q in spec_ids,
-                                          pre.get(q)))
+                                          pre.get(q),
+                                          tags.get(q)))
             # 这个 PART 还分到了 PART 级的图？那说明它既有题又有理论段，
             # 把理论图单独起一段放，别丢。
             extra = fig_by_part.get(pname, [])
@@ -508,7 +635,15 @@ def main():
             # verify 报「板书图 5（typ 启用 6）」，人得回头找是哪一张（v14 修）。
             if not extra and img_keys_by_sec.get(pname):
                 body.append(img_details(img_keys_by_sec[pname], None))
-            chunks.append(part_section(i + 1, pname, '\n'.join(body)))
+            # 副标题能从题名推就推（v15.3）：`= 课堂练习` 这类 PART 在 typ 里
+            # 没有正文，以前留「TODO 一句话概括这一段讲什么」——把三道题的题名
+            # 排一行，比 TODO 有用，也不会说错（不是概括，是目录）。
+            sub = ''
+            if pre_secs.get(pname):
+                sub = _first_sentence(pre_secs.get(pname))
+            if not sub and qs:
+                sub = _clip('本节 %d 题：%s' % (len(qs), '、'.join(nm for _q, nm in qs)), 44)
+            chunks.append(part_section(i + 1, pname, '\n'.join(body), sub))
         else:
             body = generic_section(pname,
                                    fig_by_part.get(pname, []),
@@ -608,7 +743,9 @@ def main():
             files['lesson.css'] = lesson_css().rstrip() + '\n\n' + _cur
     else:
         files['lesson.css'] = lesson_css()
-    cfg = build_json(info, figs, questions, spec_ids, cfg_path, read(typ_path))
+    sh_sub, sh_desc = lesson_short_texts(pre_secs) if a.prefill else ('', '')
+    cfg = build_json(info, figs, questions, spec_ids, cfg_path, read(typ_path),
+                     sh_sub, sh_desc)
     cfg['parts'] = ['template.html'] + ['part%d.html' % (i + 2)
                                         for i in range(len(chunks))]
 
@@ -634,14 +771,30 @@ def main():
 
     # ---- 报告 ----
     n_todo = sum(len(re.findall(r'class="todo"', s)) for s in files.values())
+    # 字面 TODO（v15.3）：`qtag` / `part-sub` / 易错点 callout 里的 TODO 没有
+    # `.todo` 类，只数类名会少报——于是「TODO 0 处」而页面上明明还有三处，
+    # 与 pitfalls C17 同一类错。verify 的字面判据会红，但脚手架这一行先要对得上。
+    n_lit = sum(len(re.findall(r'>TODO', s)) for s in files.values())
+    # `>TODO` 也会命中被 `.todo` 包住的那一类，别把同一处数两遍
+    n_both = sum(len(re.findall(r'class="todo">TODO', s)) for s in files.values())
     print('生成 %d 个文件 → %s' % (len(files) + 1 + len(COPY_CSS), bdir))
     print('  PART %d 个 ｜ 题卡 %d 张 ｜ 图件 %d 个 ｜ 板书图 %d 张 ｜ 代码 %d 段'
           % (len(chunks), len(questions), len(figs),
              sum(len(v) for v in img_keys_by_q.values()) +
              sum(len(v) for v in img_keys_by_sec.values()),
              sum(len(v) for v in code_keys.values())))
-    print('  TODO 共 %d 处（页面上是黄底，verify 会数）' % n_todo)
+    print('  TODO 共 %d 处（黄底 %d ｜ 字面 %d；verify 会逐条数）'
+          % (n_todo + n_lit - n_both, n_todo, n_lit))
     if a.prefill:
+        short = []
+        if tags:
+            short.append('qtag %d 处' % len(tags))
+        if sh_sub:
+            short.append('首屏 sub')
+        if sh_desc:
+            short.append('摘要')
+        print('  预填短文本：%s'
+              % ('、'.join(short) if short else '无（typ / 纪要里没有对应小节）'))
         got = [q for q in pre if pre[q].get('body') or pre[q].get('purpose')]
         chars = sum(len(re.sub(r'<[^>]+>', '', pre[q].get('purpose', '') +
                                pre[q].get('body', ''))) for q in pre)

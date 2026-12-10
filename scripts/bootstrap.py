@@ -246,10 +246,15 @@ def main():
                       '--build-dir', a.build_dir], root, allow_fail=True)
 
     # ---- 现在还剩什么 ----
-    todos = parts_flags = 0
+    todos = parts_flags = sub_todo = 0
     for p in glob.glob(os.path.join(bdir, '[pt]*.html')):
         s = open(p, encoding='utf-8').read()
-        todos += len(re.findall(r'class="todo"', s))
+        sub_todo += s.count('class="part-sub">TODO')
+        # 黄底（`.todo`）与字面 `TODO`（qtag / part-sub / 易错点 callout）都要数：
+        # 只数类名会打印「0 处」而页面上还剩 6 处（v15.3，与 pitfalls C29 同一类错）。
+        todos += (len(re.findall(r'class="todo"', s))
+                  + len(re.findall(r'>TODO', s))
+                  - len(re.findall(r'class="todo">TODO', s)))
         if '图解（待归位）' in s:
             parts_flags = 1
     print('')
@@ -264,15 +269,23 @@ def main():
         if chars:
             print('预填：%d 张卡 / 约 %d 字（摘自 typ 的讲解；核对语气即可）'
                   % (sum(1 for v in pre.values() if v['body']), chars))
+        elif pre:
+            # 有题、却一个字都没预填：多半是小节名没被认出来（v15.3 实测
+            # 19 份真实 typ 里 18 份踩这一条）。给一行能直接跑的判据，
+            # 别让人以为「这讲确实没写」而照旧手打 2000 字。
+            print('! 预填 0 字：typ 里解析到了 %d 题，但正文没取到——'
+                  '先跑 selftest.py --prefill 确认解析器没退化，再看小节名'
+                  '（`关键思路` / `思路` 都认）' % len(pre))
     except Exception:
         pass
     print('机器侧完成，用时 %.1fs' % (time.time() - t0))
     print('还剩：')
-    print('  · TODO %d 处（黄底，`verify.py` 会数）' % todos)
+    print('  · TODO %d 处（黄底与字面都算，`verify.py` 会逐条数）' % todos)
     if parts_flags:
         print('  · 一个「图解（待归位）」PART —— 图搬进题卡后要连 build.json 一起删')
     print('  · 题面卡的「任务」行若还是「（这里写一句话的任务概括）」→ 自己改成一句话')
-    print('  · 首屏 sub / 各 PART 副标题（`scaffold` 生成的是 TODO）')
+    if sub_todo:
+        print('  · %d 个 PART 副标题还是 TODO（typ 里那一节没有正文可摘）' % sub_todo)
     if missing_spec:
         print('  · 手写题面卡：%s（.build/spec/<题号>.spec.html，四行）'
               % ' '.join(missing_spec))

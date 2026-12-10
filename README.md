@@ -40,6 +40,11 @@ python scripts/bootstrap.py --root .      # 纪要→图件→题面卡→figure
 
 它替代了下面第 1~4 步的全部机械活，**图也自动搬进题卡**；跑完读 `.build/brief.md`
 （每题都带着纪要原文，纪要与题号的对应已经替你做好）就能动笔。
+
+它会打印**预填了几张卡、多少字**（题意 / 思路 / 易错点、图注、`qtag`、首屏 sub、
+摘要）。看到 `预填 0 张卡` 就是 typ 的小节名没被认出来——先跑
+`python scripts/selftest.py --prefill`（0.1 s）确认解析器没退化，再照着报的
+小节名补别名（`typst_html.py` 的 `THINK_KEYS`）。
 分步执行的旧流程仍然有效：
 
 ```bash
@@ -86,7 +91,7 @@ oi-classnote-html/
 ├── SKILL.md                          主流程（9 步 + 四条硬约束）
 ├── README.md                         怎么用（本文件）
 ├── CHANGELOG.md                      迭代历史：每轮修掉哪些静默缺陷、判据怎么加、实测账
-├── skill.json                        元数据（v2.8.1）
+├── skill.json                        元数据（v2.9.3）
 ├── references/
 │   ├── typst-notes-format.md         typ 语法、oiAssist 标记块、classnote 版式
 │   ├── html-structure.md             DOM 约定、组件清单、校验判据
@@ -107,7 +112,7 @@ oi-classnote-html/
 │   ├── scaffold.py                   ★ 一条命令生成 .build/ 全部机械骨架
 │   ├── extract_figures.py            ★ 纪要 figure → svg，补 id / 去角标 / 对账
 │   ├── jsrefs.py                     ★ 抽「脚本引用了哪些 DOM id」的唯一实现
-│   ├── selftest.py                   ★ 跨讲次自检：typ 骨架 + 历史产物，12 讲一次跑完
+│   ├── selftest.py                   ★ 跨讲次自检：typ 骨架 + 历史产物；`--prefill` 跑解析回归用例
 │   ├── build.py                      配置驱动组装；漏图 exit(1)
 │   ├── cpp_highlight.py              C++ 着色，复刻 typst 配色
 │   ├── iterate.py                    ★ 一条命令：build→verify→browser→联系图（--pdf 才导 PDF）

@@ -47,12 +47,23 @@ except Exception:
 
 
 def find_html(root):
-    """默认取本讲产物：`<course>_<NN>课堂笔记.html` 或唯一一个 *课堂笔记.html。"""
+    """默认取本讲产物：`*课堂笔记*.html`（也认 `课堂笔记_合并版.html`）。
+
+    v15.3 修：以前只认 `*课堂笔记.html` 结尾。而 `scaffold.py` 生成的 build.json
+    里 `out` 是空的，`build.py` 在「目录名不是讲次号」时会把产物命名成
+    `课堂笔记_合并版.html`——于是 bootstrap 刚铺完场，`iterate.py` 最后一步
+    `fig_preview` 必然报「没找到 *课堂笔记.html」，每讲白发一次红。
+    现在放宽到「含课堂笔记」；再退一步，根目录只有一个 .html 时就用它。
+    """
     import glob
-    cand = [p for p in glob.glob(os.path.join(root, '*课堂笔记.html'))
+    cand = [p for p in glob.glob(os.path.join(root, '*课堂笔记*.html'))
             if not os.path.basename(p).startswith('.')]
     if not cand:
-        sys.exit('没找到 *课堂笔记.html —— 先跑 build.py/iterate.py')
+        htmls = [p for p in glob.glob(os.path.join(root, '*.html'))
+                 if not os.path.basename(p).startswith('.')]
+        if len(htmls) == 1:
+            return htmls[0]
+        sys.exit('没找到产物 HTML（*课堂笔记*.html）—— 先跑 build.py/iterate.py')
     return sorted(cand, key=os.path.getmtime)[-1]
 
 

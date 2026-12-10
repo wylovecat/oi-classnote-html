@@ -264,6 +264,101 @@ def check_depth(html_path, label):
                    % (os.path.basename(html_path), THIN_CHARS, '、'.join(thin)))
 
 
+PREFILL_SRC = """= 学习目标
+- 回顾全排列的回溯写法，理解 13! 已经接近 int 上限。
+- 掌握用整数二进制状态描述选取情况。
+
+= 知识纲要
+从全排列的回溯写法出发，用 vis 跳过已出现元素。优化方向是直接找到未出现元素。
+
+= 课堂练习
+
+== A0001 关键思路写法
+=== 关键思路
+*题意*：给定 n，求 1 到 n 的全排列个数。
+
+#tip[
+这是老师写在提示块里的整段讲解，说明为什么可以取反后用 lowbit。
+]
+// <<< audio-sync:idea:A0001
+=== 板书分析
+#image("img/x.png")
+
+=== 代码实现
+```cpp
+int main(){return 0;}
+```
+
+== A0002 空壳题
+=== 关键思路
+#tip[
+
+]
+=== 代码实现
+```cpp
+int main(){return 1;}
+```
+"""
+
+
+def prefill_cases():
+    """`typst_html.parse_lesson` 的回归用例（v15.3，不需要笔记根目录）。
+
+    这一组全是「静默」缺陷：页面能构建、verify 全绿，只是预填悄悄变成 0 字，
+    人要重打一遍 2000 字却不知道为什么。三条判据各对应一次实测：
+
+      1. 小节叫 `=== 关键思路`（教师 19 份真实 typ 里最常见）——只认精确别名时
+         整讲预填 0 字；
+      2. `=== 关键思路` 正文整段写在 `#tip[…]` 里——把 tip 当易错点摘走后正文为空；
+      3. `=== 板书分析` 里含「分析」二字——按关键词包含匹配会被误当成思路，
+         把 `#image(...)` 那一行顶进正文；
+      4. 空壳 `#tip[\n\n]` 与 `// <<< audio-sync:…` 注释——前者会生成空「提示」框
+         并占走 purpose，后者会原样排进正文。
+    """
+    import typst_html
+    info = typst_html.parse_lesson(PREFILL_SRC)
+    a1, a2 = info.get('A0001', {}), info.get('A0002', {})
+    plain = lambda v: re.sub(r'<[^>]+>', '', (v or ''))
+    checks = [
+        ('关键思路 被认作思路小节', bool(a1.get('body'))),
+        ('题意 进 purpose', '给定 n' in plain(a1.get('purpose'))),
+        ('#tip 里的整段讲解留在正文', '为什么可以取反' in plain(a1.get('body'))),
+        ('板书分析 没把 #image 顶进正文', '#image' not in plain(a1.get('body'))),
+        ('// audio-sync 注释不进正文', 'audio-sync' not in plain(a1.get('body'))),
+        ('空壳 tip 不留假正文', plain(a2.get('body')).strip() == ''
+         and plain(a2.get('purpose')).strip() == ''),
+    ]
+    bad = [name for name, ok in checks if not ok]
+    print('=== 预填回归用例（%d 条） ===' % len(checks))
+    for name, ok in checks:
+        print('  %-34s %s' % (name, '✓' if ok else '✗ 不回预填会静默变 0 字'))
+    return 1 if bad else 0
+
+
+QTAG_RECAP = """<div class="part-head"><b>Part 2</b><span>练习</span></div>
+<h2>A0612 全排列</h2><p>标题就是题名，没有新信息。</p>
+<h3>3.1 八皇后：三条对角线也要判重</h3><p>冒号后面那句才是考点。</p>
+<h2>2.2 例题</h2><p>没命中题名的小节不许猜。</p>
+"""
+
+
+def qtag_cases():
+    """`scaffold.qtag_map` 的三条规矩（v15.3）：命中题名 / 取冒号后 / 没用就不填。"""
+    import scaffold
+    qs = [('A0612', '全排列', '课堂练习'), ('A0618', '八皇后', '课堂练习')]
+    got = scaffold.qtag_map(QTAG_RECAP, qs)
+    checks = [
+        ('冒号后的考点成为 qtag', got.get('A0618') == '三条对角线也要判重'),
+        ('标题就是题名时不填', 'A0612' not in got),
+        ('没命中题名的小节不猜', len(got) == 1),
+    ]
+    bad = [name for name, ok in checks if not ok]
+    print('=== qtag 预填用例（%d 条） ===' % len(checks))
+    for name, ok in checks:
+        print('  %-34s %s' % (name, '✓' if ok else '✗ %r' % got))
+    return 1 if bad else 0
+
+
 def selfcheck(root, typs):
     """反向测试：判据从没红过，就等于没有判据。
 
@@ -411,6 +506,8 @@ def main():
                     help='把「历史产物未通过 verify」也算 FAIL（当门禁用时）')
     ap.add_argument('--selfcheck', action='store_true',
                     help='反向测试：造两份坏 typ，确认第 2、3 条判据真的会红')
+    ap.add_argument('--prefill', action='store_true',
+                    help='只跑预填回归用例（不需要笔记根目录，约 0.1 s）')
     a = ap.parse_args()
 
     global STRICT
@@ -419,7 +516,12 @@ def main():
     root = os.path.abspath(a.root)
     typs = sorted(glob.glob(os.path.join(root, '**', '课堂笔记.typ'), recursive=True))
 
+    if a.prefill:
+        return max(prefill_cases(), qtag_cases())
+
     if a.selfcheck:
+        if max(prefill_cases(), qtag_cases()):
+            sys.exit('预填回归用例未通过')
         return selfcheck(root, typs)
 
     if a.lesson:
