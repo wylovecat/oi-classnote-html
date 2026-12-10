@@ -764,6 +764,7 @@ info = typ_skeleton.parse(open('课堂笔记.typ', encoding='utf-8').read())
 抓的是**单讲看不出来、跨讲才暴露**的那一类：
 
 ```bash
+python scripts/selftest.py --scan --root "<笔记根>"     # 老师自己的文件名（*笔记*.typ），跨讲次体检
 python scripts/selftest.py --root ../../笔记            # 12 讲，约 8 s
 python scripts/selftest.py --root ../../笔记 --lesson 周日/0830算法四/11
 python scripts/selftest.py --root ../../笔记 --strict   # 历史产物未过 verify 也算红

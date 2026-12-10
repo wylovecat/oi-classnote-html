@@ -74,6 +74,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import typ_skeleton  # noqa: E402
+import typst_html    # noqa: E402 —— --scan 要看预填覆盖
 
 try:                                   # Windows 控制台默认 GBK：print("✓") 会把整条判据带崩
     import _console; _console.utf8()    # noqa: E402 —— 见 _console.py 的说明
@@ -362,6 +363,103 @@ def qtag_cases():
     return 1 if bad else 0
 
 
+def scan(root, pattern):
+    """按文件名模式扫一批 typ，做**跨讲次体检**（v15.18）。
+
+    为什么需要它：`selftest --root` 只认 `课堂笔记.typ`，而老师的原始文件叫
+    `算法六_02笔记.typ`。想确认「解析器在全部历史讲次上都没退化」，以前只能
+    临时写脚本（v15.3 发现「18 份预填 0 字」就是这么发现的）。现在一条命令：
+
+        python scripts/selftest.py --scan --root <笔记根>
+
+    报三件事：每讲的题/图/代码数、**预填覆盖**（有正文却 0 字的会点名）、
+    硬问题（代码无 `main`、两题同一份代码）。
+    """
+    typs = sorted(glob.glob(os.path.join(os.path.abspath(root), '**', pattern),
+                            recursive=True))
+    if not typs:
+        sys.exit('没找到 %s（root=%s）' % (pattern, root))
+
+    def has_prose_section(txt):
+        """typ 里有没有「写了正文的小节」——用来区分「空壳」和「解析器退化」。
+
+        不能只看标题里有没有「思路」：C28 那一类事故正是**标题换了名字**
+        （`关键思路` 不在别名表里），标题本身不可信。所以按「排除代码/板书/图解
+        之外的 `===` 小节，正文去掉注释后 ≥ 20 字」判断——有正文却预填 0 字，
+        就是解析器没认出这一节。
+        """
+        for m in re.finditer(r'^=== ([^\n]+)\n(.*?)(?=^=== |^== |\Z)',
+                             txt, re.M | re.S):
+            title = m.group(1)
+            if any(k in title for k in ('代码', '板书', '图解', '图示', '图片')):
+                continue
+            body = re.sub(r'//[^\n]*', '', m.group(2))
+            if len(re.sub(r'\s+', '', body)) >= 20:
+                return True
+        return False
+
+    rows, hard = [], []
+    total_q = pre_q = files_pre = 0
+    for t in typs:
+        rel = os.path.relpath(t, os.path.abspath(root)).replace('\\', '/')
+        txt = open(t, encoding='utf-8').read()
+        info = typ_skeleton.parse(txt)
+        pre = typst_html.parse_lesson(txt)
+        qs = info['questions']
+        chars = sum(len(re.sub(r'<[^>]+>', '', (v.get('purpose') or '') +
+                               (v.get('body') or ''))) for v in pre.values())
+        got = [q for q, v in pre.items() if v.get('body') or v.get('purpose')]
+        notes = []
+        if not qs:
+            notes.append('0 题（模板/空壳）')
+        for q, _n, _s in qs:
+            code = info['codes'].get(q, '')
+            if code and 'main' not in code:
+                hard.append('%s：%s 的代码里没有 main' % (rel, q))
+                notes.append('%s 无 main' % q)
+        seen = {}
+        for q, _n, _s in qs:
+            c = info['codes'].get(q, '')
+            if not c:
+                continue
+            if c in seen:
+                hard.append('%s：%s 与 %s 代码逐字相同' % (rel, q, seen[c]))
+            else:
+                seen[c] = q
+        if qs and chars == 0:
+            notes.append('**预填 0 字**')
+            # 有正文却一个字都没取到 = 解析器退化的信号（C28），这是硬问题；
+            # 空壳 typ（`#tip[\n\n]`）不算。
+            if has_prose_section(txt):
+                hard.append('%s：有正文小节，但预填 0 字（查小节名，见 C28）'
+                            % rel)
+        total_q += len(qs)
+        pre_q += len(got)
+        files_pre += 1 if got else 0
+        # 显示用文件名（变体的尾巴 `.260905` 才是区别所在，别从右边截掉）
+        rows.append((os.path.basename(t), len(qs), len(info['images']),
+                     len(info['codes']), chars, '；'.join(notes)))
+
+    print('%-40s %3s %3s %4s %6s  %s' % ('文件', '题', '图', '代码', '预填', '备注'))
+    for rel, nq, ni, nc, ch, nt in rows:
+        print('%-40s %3d %3d %4d %5d  %s'
+              % (rel[:40], nq, ni, nc, ch, nt))
+    print('')
+    print('汇总：%d 份 / %d 题 / 能预填 %d 题（%d 份）'
+          % (len(rows), total_q, pre_q, files_pre))
+    if hard:
+        print('')
+        print('硬问题 %d 条：' % len(hard))
+        for h in hard:
+            print('  - %s' % h)
+        return 1
+    print('硬问题 0 条 ✓')
+    if pre_q == 0 and total_q:
+        print('! 一份都预填不出来：先跑 --prefill 用例，再查小节名（C28）')
+        return 1
+    return 0
+
+
 def selfcheck(root, typs):
     """反向测试：判据从没红过，就等于没有判据。
 
@@ -511,6 +609,11 @@ def main():
                     help='反向测试：造两份坏 typ，确认第 2、3 条判据真的会红')
     ap.add_argument('--prefill', action='store_true',
                     help='只跑预填回归用例（不需要笔记根目录，约 0.1 s）')
+    ap.add_argument('--scan', action='store_true',
+                    help='按 --pattern 扫一批 typ 做跨讲次体检（预填覆盖 / 代码无 main）')
+    ap.add_argument('--pattern', default='*笔记*.typ',
+                    help='配合 --scan：文件名模式（默认 *笔记*.typ，'
+                         '含 `笔记迭代` / `笔记.260905` 这类变体）')
     a = ap.parse_args()
 
     global STRICT
@@ -521,6 +624,9 @@ def main():
 
     if a.prefill:
         return max(prefill_cases(), qtag_cases())
+
+    if a.scan:
+        return scan(root, a.pattern)
 
     if a.selfcheck:
         if max(prefill_cases(), qtag_cases()):

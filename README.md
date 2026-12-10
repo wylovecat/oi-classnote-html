@@ -82,6 +82,7 @@ python scripts/typ_skeleton.py 课堂笔记.typ
 python scripts/selftest.py --root ../..          # 全部课次
 python scripts/selftest.py --root ../.. --selfcheck    # 反向测试它自己
 python scripts/selftest.py --prefill                   # 解析回归用例（10 条，0.1 s）
+python scripts/selftest.py --scan --root "<笔记根>"     # 跨讲次体检：预填覆盖 / 代码无 main
 
 # 4. 机械部分全部生成（bootstrap 已经替你跑过；单独排查时用）
 python scripts/extract_figures.py ".recap/<纪要>.html" -o .build/svg
