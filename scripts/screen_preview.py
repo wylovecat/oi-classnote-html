@@ -56,6 +56,15 @@ try:                                   # Windows 控制台默认 GBK：print("�
 except ImportError:                    # 单独拷走某个脚本时退化为无操作
     pass
 
+# v15：依赖自检与解释器透明升级。缺 playwright/pillow 时不再抛裸 traceback，
+# 而是切到 doctor 记录过的解释器（见 _deps.py），切不过去就打印一条能粘的修法。
+try:
+    import _deps; _deps.ensure(need=('playwright',))
+except SystemExit:
+    raise
+except Exception as _e:      # _deps 自己出问题时别把脚本一起带崩
+    print('! _deps 自检异常：%s' % _e)
+
 
 def _shoot(url, width, tile, full):
     """自己启动浏览器截一张全页图（**没有** browser_check 的截图可复用时走这条）。"""

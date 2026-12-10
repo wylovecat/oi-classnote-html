@@ -27,6 +27,7 @@
   · 自动补 `svg text{pointer-events:none}` 一类的交互保护规则
 """
 import argparse
+import json
 import os
 import re
 import sys
@@ -158,6 +159,38 @@ VAR_ALIAS = {
     '--accent-line': 'var(--border)',
     '--ok-soft': 'var(--accent-soft)',
     '--bad-soft': 'var(--red-soft)',
+    # v15：把 11 份历史纪要全扫了一遍，`var()` 未定义的一共 15 个名字，
+    # 分属两套模板（深蓝代码风格 / 橙青双色风格）。它们此前**一直**让成品里的
+    # 边框消失、字退回初始黑，而只打印一行提醒（bootstrap 只抄最后一行，看不见）。
+    # 现在：要么进这张表，要么生成器直接红（见下面的 hard 判据）。
+    #   深蓝代码风格（`--code-*` 一族在深色代码块里用）
+    '--amber-fill': 'var(--amber-strong)',
+    '--band': 'var(--surface-2)',
+    '--demo-bg': 'var(--surface-2)',
+    '--code-head': 'var(--code-bg)',
+    '--code-line': 'rgba(255,255,255,.16)',
+    '--code-hl': 'var(--amber-strong)',
+    '--code-hlbg': 'rgba(240,163,60,.16)',
+    #   橙青双色风格（`--orange-*` 是次要强调色，`--teal-*` 是主色）
+    '--card': 'var(--surface)',
+    '--chip': 'var(--surface-2)',
+    '--fig-bg': 'var(--surface-2)',
+    '--orange': 'var(--amber-deep)',
+    '--orange-soft': 'var(--amber-soft)',
+    '--orange-border': 'var(--amber-strong)',
+    '--teal-border': 'var(--accent)',
+    '--teal-ink': 'var(--accent-deep)',
+    # v14：算法七第 9 讲（数论与容斥）实测又漏五个。这一族是纪要的
+    # 「红绿双色对照」配色：`--good`/`--good-soft`/`--good-border` 是「✓ 正确做法」，
+    # `--accent-border`/`--bad-border` 是两侧框线。`:root` 被丢掉之后它们全无定义，
+    # 结果是「✓ 的那条框线消失、正确写法的文字退回初始黑」——
+    # 页面结构完整、verify 全绿、300px 联系图看不出来（静默那一族的老配方）。
+    # 成品的绿走 assets/figure.css 的 `--green`（打印与深浅色都已调过）。
+    '--accent-border': 'var(--accent)',
+    '--bad-border': 'var(--red)',
+    '--good': 'var(--green)',
+    '--good-soft': 'rgba(21,128,61,.12)',
+    '--good-border': 'var(--green)',
 }
 
 # 图件里必须有的保护规则（纪要有时漏写，漏了就是静默交互失效）
@@ -345,6 +378,11 @@ def main():
     ap.add_argument('--svg-dir', default='.build/svg')
     ap.add_argument('--append', default=None,
                     help='把这些文件的内容前置（通常是 assets/figure.css）')
+    ap.add_argument('--strict', action='store_true',
+                    help='「纪要和产物都没有样式」的类也判红（CI 用；平时只提醒）')
+    ap.add_argument('--allow-unbridged', default='',
+                    help='逗号分隔：确认可接受的未桥接变量（**不写前导 --**，'
+                         '如 nope-var-xyz），放行并打印')
     ap.add_argument('--declared-from', action='append', default=[],
                     help='额外的样式表，只用来登记「哪些变量已有定义」'
                          '（通常是 base.css）。不给时自动取 --append 同目录的 base.css。')
@@ -441,10 +479,32 @@ figure.dv .fx{background:var(--surface-2);color:var(--ink)}""" % code_bg)
               % scoped_n)
     print('figure 用到 %d 个 class，其中：' % len(need))
     rules = split_rules(styles)
+    app_css = open(a.append, encoding='utf-8').read() if a.append else ''
+    # 有样式的三种来源：纪要自己的 `<style>`、`--append` 的公共图件层、
+    # 以及 `assets/figure.css` 里那些**不是**以 `.类{` 形式出现的规则（组合选择器）。
+    # 判据按「这个类名在产物里出现过」算，比解析选择器稳（`td[data-i]` / `.dv .x`）。
     hit = sorted(c for c in need
-                 if any(('.' + c) in sel for _, sel, _ in rules))
+                 if any(('.' + c) in sel for _, sel, _ in rules)
+                 or re.search(r'\.%s(?![\w-])' % re.escape(c), app_css))
+    unstyled = sorted(set(need) - set(hit) - {'dv'})
     print('  纪要已有样式      : %d' % len(hit))
-    print('  需要自己补的      : %s' % sorted(need - set(hit)))
+    print('  没有任何样式的类    : %s' % (unstyled or '—'))
+    # 这一条要区分两种「没样式」，否则判据会乱开火：
+    #   · 纪要**自己**就没有这个类的规则（`--code-head`、`op-x`、`d2head` 这类，
+    #     多由纪要模板的 JS 拼出来）→ 我们的页面不劣于源页面，只提醒；
+    #   · 纪要**有**规则，但我们的产物里没有 → 裁剪器把它丢了，是我们自己的 bug，硬红。
+    # 后者才是 A16 的判据；前者永远存在，判红就等于「永远红」（等于没有判据）。
+    any_rules = split_rules(styles)
+    styled_upstream = {c for c in need
+                       if any(('.' + c) in sel for _, sel, _ in any_rules)}
+    lost = sorted(styled_upstream - set(hit) - {'dv'})
+    if lost:
+        print('')
+        print('! %d 个类**纪要有样式、产物里没有**（裁剪器丢的）：%s'
+              % (len(lost), lost))
+        print('  症状：这些元素在成品里退回浏览器默认样式，而纪要页面上是正常的。')
+        print('  修法：看上一行的「保留 / 丢弃」计数与 split_rules()，别手工补 CSS。')
+        hard.append('裁剪丢了 %d 个类' % len(lost))
     # 漏 `--append` 时产物「看起来完全正常」：纪要里有的类全都有规则，
     # 只有成品专有的那几个（.fx/.console/.dcard/.codebox）一个都没有，
     # 于是公式块变成没底色、没边框、不是等宽的裸文本，而页面不报任何错。
@@ -502,6 +562,29 @@ figure.dv .fx{background:var(--surface-2);color:var(--ink)}""" % code_bg)
         print('! 有 %d 个变量既没桥接、也没有兜底值：%s' % (len(missing), missing))
         print('  症状：该处文字退回初始黑 / 边框消失，页面不报错。')
         print('  修法：补进 VAR_ALIAS，或给它写一个 fallback。')
+        # v15：改成硬判据。它此前只打印，而 `bootstrap.py` 只抄报告最后一行，
+        # 于是「✓ figure.css」后面那句提醒要人自己翻上来才看得到——算法七第 9 讲
+        # 就是这么漏掉五个红绿对照变量的（A15 的 ✓ 框线消失）。
+        # 变量名本身以 `--` 开头，直接写会被 argparse 当成新选项 —— 所以放行清单
+        # 写成**不带前导横线**的形式（`nope-var-xyz`），两边都归一化再比。
+        allowed = {x.strip().lstrip('-') for x in
+                   (a.allow_unbridged or '').split(',') if x.strip()}
+        left = [x for x in missing if x.lstrip('-') not in allowed]
+        if left:
+            print('  放行（--allow-unbridged）后仍未处理：%s' % left)
+        else:
+            print('  已按 --allow-unbridged 全部放行。')
+        if left:
+            hard.append('未桥接变量 %d 个' % len(left))
+
+    if unstyled:
+        print('')
+        print('! 有 %d 个 class **一条规则都没有**：%s' % (len(unstyled), unstyled))
+        print('  纪要原页面里它们也没有样式（多由模板 JS 拼出来），所以成品不劣于源页面；')
+        print('  但值得看一眼是不是「换了个名字的同一件东西」（A16 的 formula-main 就是这样）。')
+        print('  真要补：在 assets/figure.css 里给上同名规则。--strict 时这一条也判红。')
+        if a.strict:
+            hard.append('无样式 class %d 个' % len(unstyled))
 
     # 桥接链成环自检：`figure.dv` 上的别名 → 成品调色板自己的别名，可能绕回自己。
     # 这类成环**两边都「有定义」**，所以上面的「未桥接变量」判据一声不响；
@@ -534,6 +617,18 @@ figure.dv .fx{background:var(--surface-2);color:var(--ink)}""" % code_bg)
         print('  修法：这组名字在成品调色板里本来就同义，**不要桥接**（见 VAR_ALIAS 注释）。')
         hard.append('成环 %d 条' % len(cycles))
 
+    # 报告落盘：`gen_brief.py` 会把这两个列表列进「缺口」，
+    # 于是「图件样式有洞」在**读 brief 的那一刻**就能看到，不用翻生成器日志。
+    try:
+        rep = os.path.join(os.path.dirname(os.path.abspath(a.out)),
+                           'figure-css-report.json')
+        json.dump({'unstyled': unstyled, 'unbridged': missing,
+                   'lost': lost if 'lost' in dir() else [],
+                   'hard': hard},
+                  open(rep, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    except Exception:
+        pass
+
     if hard:
         print('')
         print('✗ %s —— 产物已写出，但**不要直接交付**（这类问题页面不报错，'
@@ -543,4 +638,4 @@ figure.dv .fx{background:var(--surface-2);color:var(--ink)}""" % code_bg)
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

@@ -214,3 +214,19 @@ figure.dv .dv-btn:hover{color:var(--accent);border-color:var(--accent);backgroun
   figure.dv .vs,
   figure.dv .demo{break-inside:avoid !important}
 }
+
+/* ---- 纪要模板的两种公式条写法 ----
+   纪要自己的 CSS 只定义 `.formula`，但同一套模板偶尔把公式条写成
+   `.formula-main`（并带一个 `.fmod` 取模角标）。class 名对不上 → 规则就被
+   裁剪器丢掉，这条公式**没有底色、不居中、不是等宽**，退化成一行普通文字。
+   页面结构完整、verify 全绿，只有肉眼看图才发现（算法七第 9 讲实测）。
+   两个名字都补上：写哪个都不亏。 */
+figure.dv .formula-main{
+  font-family:var(--font-mono);font-size:13.5px;line-height:1.9;text-align:center;
+  background:var(--accent-soft);border:1px solid var(--accent);
+  border-radius:10px;padding:10px 14px;margin:12px 0;overflow-x:auto;
+}
+figure.dv .formula-main .fmod{
+  margin-left:10px;padding-left:10px;border-left:1px solid var(--line);
+  font-size:12.5px;color:var(--accent-deep);white-space:nowrap;
+}

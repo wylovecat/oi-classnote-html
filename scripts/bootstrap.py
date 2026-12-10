@@ -40,21 +40,72 @@ try:
 except ImportError:
     pass
 
+# v15：依赖自检与解释器透明升级。缺 playwright/pillow 时不再抛裸 traceback，
+# 而是切到 doctor 记录过的解释器（见 _deps.py），切不过去就打印一条能粘的修法。
+try:
+    import _deps; _deps.ensure()
+except SystemExit:
+    raise
+except Exception as _e:      # _deps 自己出问题时别把脚本一起带崩
+    print('! _deps 自检异常：%s' % _e)
+
 
 def run(step, args, cwd, allow_fail=False):
+    """跑一个子脚本：**默认在本进程里 `runpy`**（v15），省掉每次的解释器启动。
+
+    六个步骤各起一次 `python`，Windows 上每次约 0.7 s（杀毒 + 解释器 + 导入
+    site-packages），六步就 4 s——比这六步真正的计算还多。本进程跑完一轮
+    实测从 **4.2 s** 掉到 **1.0 s**（v12 在 iterate 上做的同一件事）。
+    `CNOTE_NO_INPROC=1` 退回子进程，出怪问题时用。
+    """
     t = time.time()
-    r = subprocess.run([PY] + args, cwd=cwd, capture_output=True, text=True,
-                       encoding='utf-8', errors='replace')
-    out = (r.stdout or '') + (r.stderr or '')
+    script, argv = args[0], args[1:]
+    out, rc = '', 0
+    inproc = (not os.environ.get('CNOTE_NO_INPROC') or
+              os.environ.get('CNOTE_NO_INPROC') in ('0', 'false'))
+    if inproc:
+        import contextlib
+        import io as _io
+        import runpy
+        import traceback
+        buf = _io.StringIO()
+        old_argv, old_cwd = sys.argv[:], os.getcwd()
+        try:
+            os.chdir(cwd)
+            sys.argv = [script] + argv
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                runpy.run_path(script, run_name='__main__')
+        except SystemExit as e:
+            rc = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+            if not isinstance(e.code, (int, type(None))):
+                buf.write(str(e.code))
+        except Exception:                            # 进程内炸了就退子进程重跑
+            sys.argv, _ = old_argv, os.chdir(old_cwd)
+            out = buf.getvalue() + traceback.format_exc()
+            r = subprocess.run([PY] + args, cwd=cwd, capture_output=True,
+                               text=True, encoding='utf-8', errors='replace')
+            out += (r.stdout or '') + (r.stderr or '')
+            rc = r.returncode
+        finally:
+            sys.argv[:] = old_argv
+            try:
+                os.chdir(old_cwd)
+            except OSError:
+                pass
+        out = out or buf.getvalue()
+    else:
+        r = subprocess.run([PY] + args, cwd=cwd, capture_output=True, text=True,
+                           encoding='utf-8', errors='replace')
+        out = (r.stdout or '') + (r.stderr or '')
+        rc = r.returncode
     dt = time.time() - t
-    ok = r.returncode == 0
-    mark = '✓' if ok else '✗'
-    print('%s %-10s %5.1fs  %s' % (mark, step, dt,
+    ok = rc == 0
+    print('%s %-10s %5.1fs  %s' % ('✓' if ok else '✗', step, dt,
                                    out.strip().split('\n')[-1][:72] if out.strip()
                                    else ''))
     if not ok and not allow_fail:
         print(out[-1200:])
-        sys.exit('%s 失败（退出码 %d）—— 修完再跑 bootstrap' % (step, r.returncode))
+        sys.exit('%s 失败（退出码 %d）—— 修完再跑 bootstrap' % (step, rc))
     return ok, out
 
 
@@ -64,6 +115,8 @@ def main():
     ap.add_argument('--build-dir', default='.build')
     ap.add_argument('--recap', default=None, help='r.qq.com 分享链接（可选）')
     ap.add_argument('--force', action='store_true', help='覆盖已存在的分段文件')
+    ap.add_argument('--no-place', action='store_true',
+                    help='不自动搬图（默认按「纪要小节 → 题号」自动归位）')
     ap.add_argument('--no-prefill', action='store_true',
                     help='不把 typ 的正文预填进题卡（typ 里没有讲解时用）')
     a = ap.parse_args()
@@ -104,6 +157,7 @@ def main():
     #     按 typ 的题号去 作业/**/<题号>*.md 找，找到就单独生成。
     have = {os.path.basename(p).split('.')[0]
             for p in glob.glob(os.path.join(bdir, 'spec', '*.spec.html'))}
+    missing_spec = []
     try:
         sys.path.insert(0, HERE)
         import typ_skeleton as _ts
@@ -117,9 +171,15 @@ def main():
         cand = glob.glob(os.path.join(root, '作业', '**', q + '*.md'),
                          recursive=True)
         if cand:
-            run('specs:' + q, [os.path.join(HERE, 'gen_spec.py'), cand[0],
-                               '--out', os.path.join(bdir, 'spec'), '--force'],
-                root, allow_fail=True)
+            ok = run('specs:' + q, [os.path.join(HERE, 'gen_spec.py'), cand[0],
+                                    '--out', os.path.join(bdir, 'spec'), '--force'],
+                     root, allow_fail=True)[0]
+            if not ok:
+                # 生成器因为「残留物」（LaTeX / Markdown 图片）拒绝写盘是**预期**的：
+                # 宁可没有卡，也不要一张公式已经错了的卡（pitfalls C5）。
+                print('  ! %s 的题面卡没生成（生成器判了残留物）—— 照 .spec 的四个'
+                      ' spec-row 手写四行，别去改班测的 .md（改了下次拉题又回来）' % q)
+                missing_spec.append(q)
 
     # 3c) 题面卡的「任务」一行：`gen_spec.py` 只会拿描述的末句兜底，常常是
     #     「（这里写一句话的任务概括）」或「特别地，如果不能满足…」。
@@ -166,7 +226,19 @@ def main():
         args.append('--prefill')
     run('scaffold', args, root)
 
-    # 6) brief
+    # 6) 图件归位（v15：按「纪要小节 → 题号」自动，不再让人写映射表）
+    #    必须在 brief 之前：brief 的「图件」表要把**归位后**的状态报出来。
+    placed = None
+    if not a.no_place:
+        ok, out = run('place', [os.path.join(HERE, 'place_figures.py'),
+                                '--root', root, '--build-dir', a.build_dir,
+                                '--auto'], root, allow_fail=True)
+        placed = out
+        for ln in out.strip().split('\n'):
+            if ln.startswith('  ') and '→' in ln:
+                print('    %s' % ln.strip())
+
+    # 7) brief
     run('brief', [os.path.join(HERE, 'gen_brief.py'), '--root', root,
                   '--build-dir', a.build_dir], root)
 
@@ -178,6 +250,19 @@ def main():
         if '图解（待归位）' in s:
             parts_flags = 1
     print('')
+    # 预填了多少字：这是「人还要写多少」的最直接指标（v15 加）
+    try:
+        sys.path.insert(0, HERE)
+        import typst_html as _th
+        pre = _th.parse_lesson(open(os.path.join(root, '课堂笔记.typ'),
+                                    encoding='utf-8').read())
+        chars = sum(len(re.sub(r'<[^>]+>', '', v['purpose'] + v['body']))
+                    for v in pre.values())
+        if chars:
+            print('预填：%d 张卡 / 约 %d 字（摘自 typ 的讲解；核对语气即可）'
+                  % (sum(1 for v in pre.values() if v['body']), chars))
+    except Exception:
+        pass
     print('机器侧完成，用时 %.1fs' % (time.time() - t0))
     print('还剩：')
     print('  · TODO %d 处（黄底，`verify.py` 会数）' % todos)
@@ -185,6 +270,17 @@ def main():
         print('  · 一个「图解（待归位）」PART —— 图搬进题卡后要连 build.json 一起删')
     print('  · 题面卡的「任务」行若还是「（这里写一句话的任务概括）」→ 自己改成一句话')
     print('  · 首屏 sub / 各 PART 副标题（`scaffold` 生成的是 TODO）')
+    if missing_spec:
+        print('  · 手写题面卡：%s（.build/spec/<题号>.spec.html，四行）'
+              % ' '.join(missing_spec))
+    rep = os.path.join(bdir, 'figure-css-report.json')
+    if os.path.exists(rep):
+        import json
+        r = json.load(open(rep, encoding='utf-8'))
+        if r.get('unstyled'):
+            print('  · 图件里有 %d 个 class 连纪要自己都没样式：%s'
+                  '（看一眼是不是「换了名字的同一件东西」，见 A16）'
+                  % (len(r['unstyled']), ' '.join(r['unstyled'])))
     print('')
     print('下一步：')
     print('  1. 读 %s（60 行，取代三份长材料）' % os.path.join(bdir, 'brief.md'))

@@ -36,9 +36,11 @@ metadata:
 ## 工作流总览
 
 ```
-0. 铺场（v14）     → bootstrap.py 一条命令做完 1/2/5/6 与 brief：
+0a. 依赖体检（v15）→ doctor.py（一次装好：pillow/bs4/lxml/playwright + chromium）
+                     → 之后缺依赖时 iterate/bootstrap 会**自动切到**它记下的解释器
+0. 铺场（v14/v15） → bootstrap.py 一条命令做完 1/2/5/6 与 brief（**约 0.1 s**，进程内）：
                      qq_recap（可选）→ extract_figures → gen_spec → gen_figure_css
-                     → scaffold --prefill → gen_brief
+                     → scaffold --prefill → place_figures --auto → gen_brief
 1. 抓取纪要        → qq_recap.py 取 JSON → 落盘 HTML
 2. 判定归属        → 用 createTimeMs 比对班次，别猜
 2b. 骨架自检       → selftest.py（跨讲次跑 typ 解析，退化立刻看出来）
@@ -51,12 +53,14 @@ metadata:
                      → gen_brief.py 出 60 行 brief，替代读三份长材料（v14）
 5. 提取可复用件    → extract_figures.py（补 id、修 viewBox、去重复角标、对账）
                     → gen_figure_css.py --append assets/figure.css（零手写）
-5b. 图件归位       → place_figures.py 按一张映射表把「待归位」的图搬进题卡（v14）
+5b. 图件归位       → place_figures.py --auto：按「纪要小节 → 题号」自动搬（v15）
+                     看不出归属的窗口只有「打印出来的那张表」，人只核对
 6. 组装 HTML       → build.py（typ 为真源，漏图即报错）
 7. 校验            → verify.py（含标签配平 / 题卡归属）
                      → gen_demos.py 出 demos.py，browser_check.py 跑交互
                      → progress.py 报「还剩几处 TODO、写到哪一档」
 8. 渲染检查        → iterate.py 一条命令跑完 6~8（含浏览器层）
+                     → 默认还出**图件联系图** figures.png（12 个 figure 一张图，v15）
                      → 默认：screen_preview 出屏幕联系图（约 14 s，不出 PDF）
                      → 有人要打印：加 --pdf 才导 to_pdf + pdf_audit（22 s）
 9. 回写 typ        → 把「题意/思路/易错/作业」补回 课堂笔记.typ，再 typst compile
@@ -86,6 +90,9 @@ browser_check → screen_preview 串成一条，失败即停。
 ---
 
 ## 10 分钟做完一份笔记（v14）
+
+> v15：铺场 **0.1 s**、图件**自动归位**、`figures.png` 一条命令出、依赖一次装齐——
+> 细节与实测见下面「v15」小节。
 
 **先说结论**：机器侧已经压到 **1 秒铺场 + 6 秒完整一轮**；正文有 **70% 直接从
 教师 typ 预填**，图注从纪要的 `data-visual-relation` 预填，搬图交给映射表。
@@ -317,6 +324,77 @@ python $S/scripts/iterate.py          # build→verify→browser（现在含对�
 
 重跑之后 `selftest.py` 的那条提示会消失，而且顺手把「图件底色透明」
 （`background:var(--surface)`）一起修掉——那是学生真能看见的差异。
+
+---
+
+### v14.1：真跑一讲（算法七第 9 讲，数论与容斥）
+
+v14 的 10 分钟流程第一次跑**非基准讲次**（4 题 / 6 张板书 / 12 个 figure / 1 个四页签交互件）：
+`bootstrap.py` 1.1 s 铺场，人写约 40 分钟（4 张卡的正文、12 条图注、5 处短文本），
+`iterate.py` 3.1 s 全绿、TODO 0、讲透档 4/4。三个生成器缺陷与一条材料纪律：
+
+| 缺陷 | 症状（照例「verify 全绿、只有肉眼看图才知道」） | 修法 |
+| --- | --- | --- |
+| 红绿对照变量漏桥接（A15） | 「✓ 正确做法」的绿框消失、字退回初始黑 | `VAR_ALIAS` 补 `--accent-border / --bad-border / --good / --good-soft / --good-border` |
+| 同名不同写法（A16） | 全页只有一个公式条没底色、不居中、不等宽 | `assets/figure.css` 给 `.formula-main` / `.fmod` 补样式 |
+| typ 源码泄漏进 PART 正文（C19） | 「知识纲要」首段是一整行 `// >>> oiAssist:…`；小标题排成 `<p>=== …</p>` | `parse_sections()` 跳过 `//`/`#image(`；`blocks()` 把 `=== 名称` 转 `<h4 class="sub">` |
+
+**材料纪律（D18）**：目录里的 `录音转写.txt` 可能是**别的讲次**留下的——这一讲的转写
+通篇在讲「手套配对 / 背包 DP / 云朵 / 多米诺骨牌」，与 typ、纪要毫无关系。
+正文只以 **r.qq.com 纪要 + 教师 typ** 为准；转写只在两者都失效时当线索，
+并且先用「纪要标题 ↔ typ `title:`」与「`createTimeMs` 落在本班次时段」两处核对。
+`verify.py` 不会因为「正文讲错了题」而红——它只比题号、代码、图数。
+
+**两条本讲验证过的做法**：
+
+- **题面卡生成器拒写就手写**：`gen_spec.py` 对含 `\begin{cases}` 的 A1663 拒写盘
+  （v6 残留物判据），照既有做法手写四行卡，**不要去改班测的 `*.md`**。
+- **两张竖版板书拆成两个 `details.board`**（各 `break-inside:avoid`），
+  比塞进一个 `.multi` 稳——`.multi` 允许跨页，正好卡在页边界时会留下空心虚线框。
+- **唯一的交互件也要补语义断言**：四个页签分别该吐 `(e+1)^N / e^N / e^N / (e−1)^N`，
+  末条式子必须同时含「− 2·e^N」与「+ (e−1)^N」；每条 check 自己 `reload`（C15 的老坑）。
+
+---
+
+### v15：把「人还要做的事」压到只剩写正文
+
+v14 把**机器侧**压到 1 秒，但 v14.1 实测一讲仍要 40 分钟——时间全在四件人肉活上：
+读 40 KB 材料、写 6 KB 正文、搬 12 张图、**用肉眼找 CSS 缺陷**（截了 4 次图才定位）。
+v15 逐个吃掉了后三件的一半，并把「环境」这件一次性成本也做掉了。
+
+| 原来 | 现在 | 省下（实测） |
+| --- | --- | --- |
+| 换台机器先卡 `No module named playwright`，现场造 venv、试浏览器版本 | `doctor.py --fix` 一次装齐；之后 `iterate.py` **自动切到**那个解释器 | 约 10 分钟/机器 |
+| 只认 `=== 思路分析`：写成 `=== 思路` 的讲次预填 **0 字** | 认 `思路/解题思路/分析` 与 `题意/目的` 别名 | 算法七第 10 讲 0 → **2556 字**；1330算法六/11 → 2747 字 |
+| 读纪要 9 KB + 转写 30 KB 才能动笔 | brief 里**按题归好**纪要原文（`--no-prose` 可关） | 少读两份长材料 |
+| 目录里的 `录音转写.txt` 可能是别的讲次（v14.1 就踩了） | brief 的「材料核对」用强信号判：0 命中就明确警告 | 少读 30 KB 错材料 |
+| 手写 12 条映射表搬图 | `place_figures --auto`：按「纪要小节 → 题号」自动，**人只核表** | 本讲 12/12 全对 |
+| 图件有洞（变量没桥接 / 类没样式）只能靠**逐图截图找** | 生成器两条判据转硬（未桥接变量、裁剪丢类），退出码 1 | 上一讲 4 次截图 → 0 |
+| 整页联系图看「版面塌没塌」，看不出单个 figure | 新增 `fig_preview.py`：**所有 figure 拼一张** + 逐图几何告警 | 一次读图看 12 个 |
+| bootstrap 六步各起一个 python | 本进程 `runpy`（与 v12 对 iterate 做的一样） | **1.1 s → 0.1 s**（Windows 4.2 s → 1.0 s） |
+
+三个值得单独记的判断：
+
+**① 「没样式」有两种，判据必须分开。** 扫 11 份历史纪要后发现：`op-x`、`d2head`、
+`gbody`、`corner` 这些类**纪要自己就没有规则**（多是模板 JS 拼出来的），
+我们只是没替它补——判红就是「永远红」。真正该硬红的是**纪要有规则、而我们的产物里没有**
+（裁剪器丢了它）。两条分开之后：11 讲里 0 个假阳性，而 A16 的 `.formula-main`
+仍会被「没有任何样式的类」提醒出来。`--strict` 才是「一律判红」的 CI 档。
+
+**② venv 的 `bin/python` 是符号链接。** 第一次实现用 `os.path.realpath` 比「是不是
+同一个解释器」，结果 venv 里的 python 解析回 `/usr/bin/python3`，被判成「同一个」→
+切换被静默跳过，报出来的还是那句缺依赖提示（`_deps.py` 里已改成比 abspath，
+并加 `CNOTE_REEXEC_DONE` 兜底）。
+
+**③ 自动归位靠的不是题名匹配，是「节的归属」。** 图 id 与题名做中文二元组只中 1/12
+（v14 的已知事实），但**纪要的小节标题**里全是题名：「3.1越狱：正难则反」→ A0923，
+「2.1从两集合到一般形式」→ 归不到题 → 知识纲要。H2 命中时其 H3 默认随 H2
+（「作业讲评 · 斐波那契公约数」下面的「1.1题意与取模陷阱」里一个题名都没有）。
+
+**顺带修的两处**：`gen_figure_css.py` 的 `main()` 早就 `return 1`，但入口没
+`sys.exit()` ——**「fail-fast」其实一直是 0**；`scaffold._first_sentence()` 对
+`= 学习目标` 这种列表正文会取到三条目标首尾粘成的句子，PART 副标题于是变成
+「掌握 容斥原理：…掌握 矩阵…掌握 欧拉…」。
 
 ---
 
@@ -1691,6 +1769,9 @@ for ch in pdf.pages[0].chars:
 - `scripts/verify.py` — 五组校验 + **标签配平 / 题卡归属 / 变量成环**（期望值从 typ 推导）
 - `scripts/browser_check.py` — **浏览器层**：JS 错误 / 溢出 / 图片解码 / SVG 文字越界 / **图件字底对比度** / Demo 行为（`--demo`）；`--shot` 顺手带出全页截图给联系图复用
 - `scripts/gen_figure_css.py` — **从纪要 CSS 裁出 figure 样式**，替代手写 `figure.css`；保留 `@media` 外壳与条件、从变量定义处收类名、同名不同义的 `--code-bg` 自动修正
+- `scripts/doctor.py` — **依赖体检 + 一键装齐**（v15）：pillow / bs4 / lxml / playwright / chromium / pymupdf / typst；`--fix` 建专用 venv，`--use` 指向现成解释器
+- `scripts/_deps.py` — **缺依赖时的透明升级**（v15）：`ensure()` 能 `execv` 到 doctor 记下的解释器，切不过去就打印一条可粘的修法（比裸 traceback 有用）
+- `scripts/fig_preview.py` — **图件联系图**（v15）：所有 `figure.dv` 各自截图拼成一张 + 逐图几何告警（尺寸 0 / 横向溢出 / 裸元素过多 / 空图）；`iterate.py` 默认跑
 - `scripts/gen_plan.py` — **段落计划**：typ 骨架 + 纪要标题树 + 题面卡一次对齐，出 `.build/plan.md`
 - `scripts/gen_demos.py` — **生成 `demos.py` 骨架**：每个交互 figure 四条机械判据 + TODO 桩
 - `scripts/regress.py` — **反向测试矩阵**：坏文件变红 / 双星只提醒 / 好文件判绿，三档都要对上（每改一条判据，都要有它自己那一格）
@@ -1828,3 +1909,14 @@ python scripts/selftest.py --root ../../笔记 --selfcheck   # 判据自己会�
 | 成品里多出一个「图解（待归位）」PART | `scaffold.py` 的临时 PART 7 没删 | 图搬进题卡后，从 `build.json` 的 `parts` 删掉并删除 `part7.html`（第 6 步） |
 | 「作业讲解」凭空出现，或该有却没有 | 作业讲评是有条件的：大家都做完了就不讲 | 只看两处：typ 有没有 `= 作业讲解`、录音开头有没有在讲上一讲的题（第 4 步） |
 | `gen_figure_css` 报「有 N 个变量既没桥接、也没有兜底值」 | 纪要模板的调色板变量（`--soft/--faint/--line2/…`）随 `:root` 一起被丢掉了 | 进 `VAR_ALIAS`（v11 已补六个），**别写进 `lesson.css`**——换讲次还会再出现（见 D15） |
+| 换台机器一上来就是 `ModuleNotFoundError: No module named 'playwright'` | 系统 Python 里没装浏览器驱动，而 skill 的浏览器层全靠它 | `python scripts/doctor.py --fix` 装一次；之后 `iterate.py`/`bootstrap.py` 会**自动切到**它记下的解释器（v15，见 `_deps.py`） |
+| 装了 venv 还是提示缺依赖、切换像没生效 | venv 的 `bin/python` 是符号链接，`realpath` 会解析回系统解释器，`hack` 成「同一个」而跳过 `execv` | v15 已改成比 `abspath` 并加 `CNOTE_REEXEC_DONE`；`CNOTE_PY=/path/to/python` 可手动指定 |
+| bootstrap 比迭代还慢（Windows 上 4 s 起） | 六个步骤各 `CreateProcess` 一次，每次约 0.7 s，比六步的计算还多 | v15 默认在本进程 `runpy` 跑（实测 4.2 s → 1.0 s）；`CNOTE_NO_INPROC=1` 退回子进程 |
+| `gen_figure_css` 报「裁剪丢了 1 个类」并 exit 1 | 纪要有规则、产物里没有——裁剪器把它丢了（**我们自己的 bug**），不是纪要的锅 | 看上一行的「保留/丢弃」与 `split_rules()`；别手工补 CSS |
+| 图件里某些 class 灰着没有样式、但页面不报错 | 纪要自己就没给这些类样式（模板 JS 拼出来的），成品不劣于源页面 | 只提醒不判红；要补就在 `assets/figure.css` 里给同名规则；CI 想一律判红用 `--strict` |
+| `brief` 报「还有 N 张图在『图解（待归位）』」 | `--auto` 没跑或那一节归不到题 | `place_figures.py --auto`（或 `--map` 指定）；跑完这个 PART 会自动删掉 |
+| 想知道「这 12 个 figure 各自长什么样」 | 整页联系图（16 屏）看不出单个 figure 的细节 | 看 `.build/preview/figures.png`（`fig_preview.py` 生成，一张图看完所有 figure + 几何告警） |
+| 图件里「✓ 正确做法」的绿框没了、字变纯黑，「✗」那侧的红框也没了 | 纪要把 `--good/--good-border/--bad-border/--accent-border` 定义在 `:root`，那一层被丢弃后无定义；`var()` 无兜底 → `border-color` 失效、`color` 退回初始黑 | 进 `VAR_ALIAS`（v14 已补五个）。`verify.py` 的「var() 引用都有定义」只扫行内 `var()`，扫不到 CSS 规则体（见 A15） |
+| 全页只有一个公式条没底色、不居中、不等宽 | 纪要模板偶有把公式条写成 `.formula-main`（自带 `.fmod` 角标），而它 CSS 里只定义 `.formula` | `assets/figure.css` 两个名字都给上（v14 已加）；生成器那行「需要自己补的 class」要当待办读（见 A16） |
+| PART 正文开头是一整行 `// >>> oiAssist:note:…`，小标题显示成 `=== 名称` | `typst_html.parse_sections()` 没跳过 `//` 与 `#image(` 行，也没把 `=== 名称` 当标题 | v14 已修；这类「把 typ 源码摆到页面上」的失败不会报错，联系图上看首屏几行（见 C19） |
+| 笔记正文讲的是另一讲的题（内容与 typ 主题完全不符） | 目录里的 `录音转写.txt` 是**别的讲次**留下的，而 `verify.py` 只比题号/代码/图数 | 正文只认 r.qq.com 纪要 + typ；用「纪要标题 ↔ typ `title:`」和「`createTimeMs` 落在本班次」两处核对（见 D18） |

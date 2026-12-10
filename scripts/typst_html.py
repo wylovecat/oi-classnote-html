@@ -127,7 +127,10 @@ def blocks(s, callout_inner=False):
             para = para.strip()
             if not para:
                 continue
-            if re.fullmatch(r'\$[^$]+\$', para, re.S):       # 独占一行的公式
+            mh = re.fullmatch(r'===\s+(.+)', para)          # 小节标题（`=== 名称`）
+            if mh:
+                out.append('<h4 class="sub">%s</h4>' % inline(mh.group(1)))
+            elif re.fullmatch(r'\$[^$]+\$', para, re.S):       # 独占一行的公式
                 out.append('<div class="formula">%s</div>'
                            % html.escape(_math(para[1:-1])))
             elif callout_inner:
@@ -162,30 +165,56 @@ def _split_callouts(txt):
     return rest, warns
 
 
+# v15：小节名不统一是常态，**别名不认就静默丢掉 70% 的预填**。
+# 老师这一讲写 `=== 思路分析`，下一讲可能写 `=== 思路`（算法七第 10 讲）、
+# `=== 解题思路`、或者把「题意」单独拆成一节（`=== 题意` + `=== 思路`）。
+# 只认字面 `思路分析` 时，`scaffold --prefill` 一句话都填不出来，
+# 而它只在最后打印「typ 里没解析出『思路分析』」——人往往已经写了一半才发现。
+THINK_SECS = ('思路分析', '思路', '解题思路', '分析', '讲解')
+MEAN_SECS = ('题意', '目的', '题目大意', '题意与思路', '考点')
+
+
 def parse_lesson(typ_text):
     """按题号取出「目的 / 思路正文 / 易错块」。
 
-    返回 `{题号: {'name', 'purpose', 'body', 'warns'}}`。只认
-    `== A1234 题名` 与其下的 `=== 思路分析`；其余小节（板书分析 / 代码实现）
-    跳过——图和代码由 build.py 从结构化字段取，不从这里走。
+    返回 `{题号: {'name', 'purpose', 'body', 'warns'}}`。认
+    `== A1234 题名` 与其下的「思路类」小节（见 `THINK_SECS`，含 `思路分析`
+    / `思路` / `解题思路` 等别名）与「题意类」小节（`MEAN_SECS`）；
+    其余小节（板书分析 / 代码实现）跳过——图和代码由 build.py 从结构化字段取。
 
     填不出来就留空（宁可少填，不要错填）：人看到 TODO 会补，看到错内容会以为是自己的。
     """
     out, cur, sec, buf = {}, None, None, []
+    secs = {}                                   # 本题已收集的小节：{类别: 文本}
 
     def flush():
-        if not (cur and sec == '思路分析'):
-            return
+        kind = None
+        if sec in THINK_SECS:
+            kind = 'think'
+        elif sec in MEAN_SECS:
+            kind = 'mean'
         txt = '\n'.join(buf).strip()
-        if not txt:
+        if cur and kind and txt:
+            secs.setdefault(cur, {})[kind] = txt
+
+    def emit():
+        """本节收尾：把收集到的小节拼成 purpose / body / warns。"""
+        if not cur or cur not in secs:
             return
-        rest, warns = _split_callouts(txt)
+        got = secs[cur]
+        think = got.get('think', '')
+        mean = got.get('mean', '')
+        rest, warns = _split_callouts(think)
         paras = [p.strip() for p in re.split(r'\n\s*\n', rest) if p.strip()]
-        purpose = ''
-        if paras:
+        purpose = blocks(mean) if mean else ''
+        if not purpose and paras:
             first = re.sub(r'^\*?(目的|目标|题意)\*?\s*[:：]\s*', '', paras[0])
             purpose = blocks(first)
             paras = paras[1:]
+        if not purpose:
+            # 只有「思路」没有「题意」时，题目卡的第一段会用题面卡兜底；
+            # 这里留空比拿正文首段冒充目的好——那是「思路」，不是「这题让你做什么」。
+            purpose = ''
         out[cur]['purpose'] = purpose
         out[cur]['body'] = blocks('\n\n'.join(paras))
         out[cur]['warns'] = warns
@@ -195,12 +224,16 @@ def parse_lesson(typ_text):
         ms = re.match(r'^===\s+(.*)$', ln)
         if mq:
             flush()
+            if cur:
+                emit()
             buf = []
             cur, sec = mq.group(1), None
             out[cur] = {'name': mq.group(2).strip(), 'purpose': '', 'body': '',
                         'warns': []}
         elif ln.startswith('= '):
             flush()
+            if cur:
+                emit()
             cur, sec, buf = None, None, []
         elif ms:
             flush()
@@ -209,6 +242,8 @@ def parse_lesson(typ_text):
         elif cur:
             buf.append(ln)
     flush()
+    if cur:
+        emit()
     return out
 
 
@@ -237,6 +272,12 @@ def parse_sections(typ_text):
             flush()
             cur, buf = None, []
         elif cur:
+            # `//` 注释与 `#image(...)` 都不是正文：前者是 oiAssist 的标记块，
+            # 后者由 build.py 从 images 配置里取。漏掉这一条会让「知识纲要」的
+            # 正文开头出现一整行 `// >>> oiAssist:note:section-image:知识纲要`,
+            # 而且它会一路变成 PART 副标题（算法七第 9 讲实测，verify 不查这一项）。
+            if ln.lstrip().startswith('//') or ln.lstrip().startswith('#image('):
+                continue
             buf.append(ln)
     flush()
     return out

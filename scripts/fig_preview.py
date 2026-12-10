@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""把所有图件拼成**一张**联系图 + 逐图几何告警（v15）。
+
+## 为什么
+
+v14.1 实测：整页联系图（16 屏）能看出「版面塌了」，但看不出「某一个 figure 里
+元素挤成一团 / 一整块没有底色」——那需要**逐图放大**。上一讲为了确认三个缺陷，
+手工截了 4 次图、读了 4 张：先在整页图上找坐标、再 crop、再 read_image。
+这段成本每讲都会重复一次，而它完全机械。
+
+`fig_preview.py` 做两件事：
+
+1. **每个 `figure.dv` 元素单独截图**，按网格拼成 `.build/preview/figures.png`
+   （12 个图 ≈ 一张 1440 px 宽的图，一眼看完），带编号与 `题号/图 id` 标签；
+2. **逐图算几何**：尺寸为 0、内容横向溢出、文字层数与高度之比异常、控件个数。
+   这些都是「页面不报错、verify 全绿」那一类。
+
+它不判断「好不好看」（那靠人看这张图），只把**看图的成本**从「找坐标 + 裁图 + 读图」
+压成「读一张」。
+
+## 用法
+
+    # 独立跑（自己起浏览器）
+    python scripts/fig_preview.py --root . --out .build/preview/figures.png
+
+    # 由 iterate.py 自动带出（默认开，--no-figs 关掉）
+"""
+import argparse
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+try:
+    import _console; _console.utf8()
+except ImportError:
+    pass
+
+try:
+    import _deps; _deps.ensure(need=('playwright', 'PIL'))
+except SystemExit:
+    raise
+except Exception:
+    pass
+
+
+def find_html(root):
+    """默认取本讲产物：`<course>_<NN>课堂笔记.html` 或唯一一个 *课堂笔记.html。"""
+    import glob
+    cand = [p for p in glob.glob(os.path.join(root, '*课堂笔记.html'))
+            if not os.path.basename(p).startswith('.')]
+    if not cand:
+        sys.exit('没找到 *课堂笔记.html —— 先跑 build.py/iterate.py')
+    return sorted(cand, key=os.path.getmtime)[-1]
+
+
+CHECK_JS = r"""
+() => {
+  const out = [];
+  const figs = [...document.querySelectorAll('figure.dv')];
+  figs.forEach((f, i) => {
+    const r = f.getBoundingClientRect();
+    const cs = getComputedStyle(f);
+    const txt = (f.innerText || '').trim();
+    // 内容溢出：figure 自己横向滚了，说明里面的网格/表格比图框还宽
+    const overflow = f.scrollWidth - f.clientWidth;
+    // 子元素里有多少「既无底色、又无边框、又无 padding」——多了说明样式没接上
+    let bare = 0, kids = 0;
+    for (const el of f.querySelectorAll('*')) {
+      const s = getComputedStyle(el);
+      if (s.display === 'none' || s.display === 'inline') continue;
+      kids++;
+      const bg = s.backgroundColor;
+      const hasBg = bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent';
+      const bw = parseFloat(s.borderTopWidth) + parseFloat(s.borderLeftWidth);
+      const pad = parseFloat(s.paddingTop) + parseFloat(s.paddingLeft);
+      if (!hasBg && !bw && !pad) bare++;
+    }
+    out.push({
+      i, id: f.dataset.visualId || ('fig' + i),
+      title: f.dataset.visualTitle || '',
+      w: Math.round(r.width), h: Math.round(r.height),
+      overflow: Math.round(overflow),
+      kids, bare,
+      controls: f.querySelectorAll('button, input, select').length,
+      textLen: txt.replace(/\s+/g, ' ').length,
+      bg: cs.backgroundColor,
+    });
+  });
+  return out;
+}
+"""
+
+
+def compose(shots, labels, out, cols=4, pad=10, label_h=18, bg=(245, 246, 250)):
+    """拼图：shots 是 PIL Image 列表。统一缩放到同一宽度。"""
+    from PIL import Image, ImageDraw
+    if not shots:
+        return None
+    W = max(1, min(i.width for i in shots))
+    W = min(W, 520)
+    scaled = []
+    for im in shots:
+        ratio = W / im.width
+        scaled.append(im.resize((W, max(1, int(im.height * ratio))), Image.LANCZOS))
+    rows = (len(scaled) + cols - 1) // cols
+    cell_w = W + pad * 2
+    row_hs = []
+    for r in range(rows):
+        hs = [im.height + label_h + pad for im in scaled[r * cols:(r + 1) * cols]]
+        row_hs.append(max(hs) if hs else 0)
+    canvas = Image.new('RGB', (cell_w * cols, sum(row_hs) + pad), bg)
+    d = ImageDraw.Draw(canvas)
+    try:
+        from PIL import ImageFont
+        font = ImageFont.load_default(size=13)
+    except Exception:
+        font = None
+    y = pad
+    for r in range(rows):
+        for c in range(cols):
+            k = r * cols + c
+            if k >= len(scaled):
+                break
+            x = c * cell_w + pad
+            d.text((x, y), labels[k], fill=(40, 70, 60), font=font)
+            canvas.paste(scaled[k], (x, y + label_h))
+        y += row_hs[r]
+    os.makedirs(os.path.dirname(os.path.abspath(out)) or '.', exist_ok=True)
+    canvas.save(out)
+    return canvas.size
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--root', default='.')
+    ap.add_argument('--html', default=None)
+    ap.add_argument('--out', default=None, help='默认 .build/preview/figures.png')
+    ap.add_argument('--cols', type=int, default=4)
+    ap.add_argument('--width', type=int, default=1280, help='视口宽（图件按桌面版式截图）')
+    ap.add_argument('--only', default='', help='只截这些 id（逗号分隔）')
+    ap.add_argument('--json', default=None, help='逐图几何写到这里（默认不写）')
+    a = ap.parse_args()
+
+    from playwright.sync_api import sync_playwright
+    import pathlib
+    root = os.path.abspath(a.root)
+    html = a.html or find_html(root)
+    url = 'file://' + str(pathlib.Path(html).resolve())
+    out = a.out or os.path.join(root, '.build', 'preview', 'figures.png')
+
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page(viewport={'width': a.width, 'height': 900})
+        errs = []
+        pg.on('pageerror', lambda e: errs.append(str(e)))
+        pg.goto(url, wait_until='load')
+        # 图件里可能有 SVG 依赖字体度量：等字体与图片解码，别用固定 sleep
+        pg.evaluate('''async () => {
+          await document.fonts.ready;
+          await Promise.all([...document.images].map(i => i.decode().catch(()=>{})));
+        }''')
+        # details 里的板书图不参与（那是照片，不是要看的图件）
+        info = pg.evaluate(CHECK_JS)
+        want = [x for x in info if not a.only or x['id'] in set(a.only.split(','))]
+        shots, labels = [], []
+        for k, x in enumerate(want):
+            el = pg.query_selector('figure[data-visual-id="%s"]' % x['id'])
+            if el is None:
+                continue
+            try:
+                el.screenshot(path='/tmp/_fp_%02d.png' % k)
+            except Exception as e:
+                print('  ! %s 截图失败：%s' % (x['id'], e))
+                continue
+            from PIL import Image
+            shots.append(Image.open('/tmp/_fp_%02d.png' % k).convert('RGB'))
+            labels.append('%02d  %s' % (k + 1, x['id']))
+        b.close()
+
+    size = compose(shots, labels, out, cols=a.cols)
+    print('图件 %d 个 ｜ 拼图 %s%s' % (len(shots), out,
+                                      ('（%dx%d）' % size) if size else ''))
+    if a.json:
+        json.dump(info, open(a.json, 'w', encoding='utf-8'),
+                  ensure_ascii=False, indent=1)
+    if errs:
+        print('! 页面 JS 报错 %d 条：%s' % (len(errs), errs[:2]))
+
+    # 逐图告警：只报「机器能确定是异常」的，其余交给这张图
+    bad = 0
+    for x in want:
+        msgs = []
+        if not x['w'] or not x['h']:
+            msgs.append('尺寸为 0')
+        if x['overflow'] > 1:
+            msgs.append('内容横向溢出 %dpx' % x['overflow'])
+        if x['kids'] and x['bare'] / x['kids'] > 0.6 and x['kids'] >= 8:
+            msgs.append('%d/%d 个子元素既无底色也无边框无内边距（样式可能没接上）'
+                        % (x['bare'], x['kids']))
+        if x['textLen'] < 40 and not x['controls']:
+            msgs.append('文字只有 %d 字（空图？）' % x['textLen'])
+        if msgs:
+            bad += 1
+            print('  ! %-24s %s' % (x['id'], '；'.join(msgs)))
+    if not bad:
+        print('  ✓ 逐图几何无异常（尺寸/溢出/裸元素/空图）')
+    print('提示：这张图上「某个 figure 明显不对」就是真缺陷；'
+          '它验不了「样式丢了」——那由 verify.py 的静态判据管。')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -30,6 +30,7 @@ python scripts/place_figures.py --root . \
 `--dry-run` 先看会搬哪些、插到哪。搬完照样跑 `iterate.py --fast` 确认。
 """
 import argparse
+import glob
 import json
 import os
 import re
@@ -39,6 +40,9 @@ try:
     import _console; _console.utf8()      # noqa: E402
 except ImportError:
     pass
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def read(p):
@@ -54,12 +58,62 @@ def block_pattern(key):
         r'(?:[ \t]*<p class="fig-note">.*?</p>\n)?' % re.escape(key), re.S)
 
 
+def auto_map(root, cfg, theory_to_knowledge=True):
+    """「图在纪要哪个小节」+「这个小节属于哪道题」→ 图该进哪张卡（v15）。
+
+    v14 的流程是：读 brief 的「所在小节」列 → 人写一张映射表 → `--map`。
+    那张表 90% 的条目其实是**机械**的（小节标题里就有题名，或者随它上面的 H2），
+    所以这里把它推掉。人只在**打印出来的这张表**上看一眼有没有放错的。
+
+    归属规则（与 `gen_brief.assign_sections` 同一套）：
+      · 小节标题里出现题名 → 那道题；
+      · H3 标题没有题名，但它上面的 H2 有（「作业讲评 · 斐波那契公约数」）→ 随 H2；
+      · 都对不上（「容斥原理」「2.2 例题」这种理论节）→ 知识纲要（可关）。
+    """
+    sys.path.insert(0, HERE)
+    import gen_brief
+    import typ_skeleton
+
+    typ = read(os.path.join(root, '课堂笔记.typ'))
+    questions = typ_skeleton.parse(typ)['questions']
+    recaps = sorted(glob.glob(os.path.join(root, '.recap', '*.html')))
+    if not recaps:
+        print('! --auto 需要 .recap/*.html，跳过自动归位')
+        return {}, [], []
+    html = read(recaps[-1])
+    secs = gen_brief.assign_sections(gen_brief.recap_sections(html), questions)
+    by_title = {x['title']: x for x in secs}
+    where = gen_brief.figure_sections(html)          # figure id -> 所在小节标题
+
+    to_q, to_kg, table = {}, [], []
+    for _key, fid in (cfg.get('svg') or {}).items():
+        sec_title = where.get(fid, '')
+        sec = by_title.get(sec_title)
+        q = sec['q'] if sec else None
+        if q:
+            to_q[fid] = q.lower()
+            table.append((fid, sec_title, q))
+        elif theory_to_knowledge:
+            to_kg.append(fid)
+            table.append((fid, sec_title, '知识纲要'))
+        else:
+            table.append((fid, sec_title, None))
+    return to_q, to_kg, table
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default='.')
     ap.add_argument('--build-dir', default='.build')
     ap.add_argument('--map', action='append', default=[],
                     help='"图id=题号,图id=题号"（可重复）')
+    ap.add_argument('--auto', action='store_true',
+                    help='按「纪要小节 → 题号」自动归位（v15），不用写映射表')
+    ap.add_argument('--theory-to-knowledge', action='store_true', default=True,
+                    help='--auto 时，归不到题的小节（如「容斥原理」）的图进知识纲要'
+                         '（默认开；用 --no-theory-to-knowledge 关掉）')
+    ap.add_argument('--no-theory-to-knowledge', dest='theory_to_knowledge',
+                    action='store_false')
     ap.add_argument('--knowledge', default='', help='搬进「知识纲要」的图 id，逗号分隔')
     ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
@@ -71,13 +125,23 @@ def main():
     parts = cfg.get('parts', [])
 
     to_q, to_kg = {}, []
+    if a.auto:
+        auto_q, auto_kg, table = auto_map(root, cfg, a.theory_to_knowledge)
+        to_q.update(auto_q)
+        to_kg.extend(auto_kg)
+        print('自动归位（按纪要小节）：')
+        for fid, sec, tgt in table:
+            print('  %-26s %-28s → %s' % (fid, (sec or '—')[:26], tgt or '（不动）'))
     for spec in a.map:
         for pair in spec.split(','):
             if '=' not in pair:
                 continue
             fid, qid = pair.split('=', 1)
             to_q[fid.strip()] = qid.strip().lower()
-    to_kg = [x.strip() for x in a.knowledge.split(',') if x.strip()]
+    # 注意：这里**只能 extend**。原来写的是重新赋值，`--auto` 算出来的
+    # 知识纲要清单会被这一行整个冲掉——于是 3 张理论图搬不动、它们的图注
+    # 还留在「待归位」里成了孤儿（v15 第一版实测）。
+    to_kg.extend(x.strip() for x in a.knowledge.split(',') if x.strip())
 
     # 1) 收集所有分段里的图块，按 figure id 建索引
     texts = {p: read(os.path.join(bdir, p)) for p in parts if

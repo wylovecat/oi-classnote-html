@@ -43,6 +43,15 @@ try:                                   # Windows 控制台默认 GBK：print("�
 except ImportError:                    # 单独拷走某个脚本时退化为无操作
     pass
 
+# v15：依赖自检与解释器透明升级。缺 playwright/pillow 时不再抛裸 traceback，
+# 而是切到 doctor 记录过的解释器（见 _deps.py），切不过去就打印一条能粘的修法。
+try:
+    import _deps; _deps.ensure(need=('playwright',))
+except SystemExit:
+    raise
+except Exception as _e:      # _deps 自己出问题时别把脚本一起带崩
+    print('! _deps 自检异常：%s' % _e)
+
 
 def find_chrome():
     """优先用环境变量，其次在常见 browsers 目录里找最新版。"""

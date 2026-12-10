@@ -68,6 +68,15 @@ try:                                   # Windows 控制台默认 GBK：print("�
 except ImportError:                    # 单独拷走某个脚本时退化为无操作
     pass
 
+# v15：依赖自检与解释器透明升级。缺 playwright/pillow 时不再抛裸 traceback，
+# 而是切到 doctor 记录过的解释器（见 _deps.py），切不过去就打印一条能粘的修法。
+try:
+    import _deps; _deps.ensure()
+except SystemExit:
+    raise
+except Exception as _e:      # _deps 自己出问题时别把脚本一起带崩
+    print('! _deps 自检异常：%s' % _e)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
 # 进程复用开关：默认开；出怪问题时用 --no-inproc / CNOTE_NO_INPROC=1 退回旧行为
@@ -317,6 +326,8 @@ def main():
     ap.add_argument('--demo', default=None,
                     help='浏览器层 Demo 断言文件（含 CHECKS）；默认取 '
                          '<root>/.build/check/demos.py，不存在则只跑几何判据')
+    ap.add_argument('--no-figs', action='store_true',
+                    help='不生成图件联系图（.build/preview/figures.png）')
     ap.add_argument('--no-browser', action='store_true',
                     help='跳过浏览器层（只想快速出 PDF 时用）')
     ap.add_argument('--html-only', action='store_true',
@@ -324,6 +335,11 @@ def main():
     ap.add_argument('--no-inproc', action='store_true',
                     help='每步都用子进程跑（旧行为；排查「进程复用」引起的问题时用）')
     a = ap.parse_args()
+
+    # `--pdf` 还要 pymupdf（pdf_audit）。放在参数解析之后查，这样不带 --pdf 的
+    # 日常循环不会因为「没装 pymupdf」而拒绝跑。
+    if a.pdf or a.pdf_only:
+        _deps.ensure(pdf=True, script=os.path.abspath(__file__))
     global _NO_INPROC
     if a.no_inproc:
         _NO_INPROC = True
@@ -480,6 +496,20 @@ def main():
                     sys.exit(1)
             # 屏幕层没有「页」的概念，`--pages` 按屏取：把对应屏单独截出来。
             # 不给这个分支的话，默认路径下传 --pages 会静默什么都不做。
+            # 图件联系图：12 个 figure 拼一张，替代「找坐标 → 裁图 → 读图」。
+            # 整页联系图看的是「版面塌了没有」，图件联系图看的是「某一个图里
+            # 元素挤成一团 / 一整块没底色」。两者互补，都不该靠人手工截。
+            if not a.no_figs:
+                ok, o, e = run('fig_preview', [PY,
+                               os.path.join(HERE, 'fig_preview.py'),
+                               '--root', root])
+                for ln in o.strip().split('\n'):
+                    if ln.strip().startswith('!') or ln.strip().startswith('✓'):
+                        print('  %s' % ln.strip())
+                if not ok:
+                    print(e.strip() or o.strip())
+                    if not a.keep_going:
+                        sys.exit(1)
             if a.pages:
                 _screen_pages(root, out_html, port, a.pages,
                               os.path.join(bdir, 'preview'), a.width, a.detail_dpi)

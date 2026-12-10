@@ -32,6 +32,15 @@ try:                                   # Windows 控制台默认 GBK：print("�
 except ImportError:                    # 单独拷走某个脚本时退化为无操作
     pass
 
+# v15：依赖自检与解释器透明升级。缺 playwright/pillow 时不再抛裸 traceback，
+# 而是切到 doctor 记录过的解释器（见 _deps.py），切不过去就打印一条能粘的修法。
+try:
+    import _deps; _deps.ensure(need=('bs4', 'lxml'))
+except SystemExit:
+    raise
+except Exception as _e:      # _deps 自己出问题时别把脚本一起带崩
+    print('! _deps 自检异常：%s' % _e)
+
 
 def strip_css_noise(css: str) -> str:
     """去掉 CSS 注释，避免「注释里提到的坏写法」被当成真的坏写法。

@@ -93,8 +93,12 @@ def overlap(a, b):
     ca, wa, _ = tokens(a)
     cb, wb, chars_b = tokens(b)
     sc = len(ca & cb) + 2 * len(wa & wb)
-    if len(chars_b) <= 2 and chars_b and chars_b <= tokens(a)[2]:
-        sc += 3          # 短题名整串出现在文本里
+    # 短题名加分：只给**真的凑不出二元组、也没有英文词**的题名用（典型「栈」）。
+    # v15 修：原来只要 `chars_b <= 2` 就加 3 分，于是「gcd 与 lcm」靠一个「与」字
+    # 拿到 3 分——它会跟任何一段中文正文匹配上（实测把纪要里 3 节正文抢给了 A2005）。
+    b = b.strip()
+    if len(b) <= 4 and b and b in a:
+        sc += 3            # 短题名整串出现（「越狱」「栈」这类凑不出几个二元组的）
     return sc
 
 

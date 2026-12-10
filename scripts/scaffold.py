@@ -264,8 +264,17 @@ def question_card(qid, qname, figs, codes, img_keys, spec_ok, pre=None):
 
 
 def _first_sentence(html_text, limit=44):
-    """取第一句当副标题（v14：预填节能省一句是一句）。"""
-    t = re.sub(r'<[^>]+>', '', html_text or '')
+    """取第一句当副标题（v14：预填节能省一句是一句）。
+
+    v15 修：`= 学习目标` 这类小节正文是 `<ul><li>…</li>…</ul>`，直接去标签会把
+    三条目标首尾粘成一句，副标题变成「掌握 容斥原理：…掌握 矩阵…掌握 欧拉…」
+    （算法七第 9 讲实测）。**列表要只看第一条**。
+    """
+    src = html_text or ''
+    li = re.search(r'<li[^>]*>(.*?)</li>', src, re.S)
+    if li:
+        src = li.group(1)
+    t = re.sub(r'<[^>]+>', '', src)
     t = re.sub(r'\s+', ' ', t).strip()
     m = re.match(r'.{6,%d}?[。！？；]' % limit, t)
     return (m.group(0) if m else t[:limit]).strip()

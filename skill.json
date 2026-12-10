@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -79,6 +79,42 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.0",
+      "notes": [
+        "v15 目标：压「人还要做的事」。v14.1 一讲 40 分钟的构成是读材料 8 / 写正文 15 / 搬图 3 / 肉眼找 CSS 缺陷 10 / 环境一次性 10（分钟），本轮分别处理。机器侧同时提速：bootstrap 1.1 s → 0.1 s，selftest 3.2 s → 2.2 s",
+        "新增 scripts/doctor.py + scripts/_deps.py：体检 pillow/bs4/lxml/playwright/chromium/pymupdf/typst，`--fix` 建专用 venv 装齐、`--use` 指向现成解释器并记到 ~/.cache/oi-classnote-html/py.txt；之后 iterate/bootstrap/verify/build/browser_check/screen_preview/to_pdf/pdf_audit 在缺依赖时用 os.execv 透明切过去，切不过去打印一条可粘的修法（不再抛裸 traceback）。修一个坑：用 realpath 比解释器同一性时 venv 的 bin/python 会解析回系统 python，切换被静默跳过",
+        "typst_html.parse_lesson 认小节别名（思路/思路分析/解题思路/分析 + 题意/目的/题目大意）：只认字面 思路分析 时，写成 `=== 思路` 的讲次预填 0 字。实测算法七第 10 讲 0 → 2556 字、1330算法六/11 → 2747 字、1720算法六/10 → 1590 字",
+        "gen_brief.py 把「每题对应的纪要原文」摘进 brief（按 assign_sections 的节归属，H3 随 H2；--no-prose / --prose-budget 可调），并新增「材料核对」：用强信号（题号字面 / 题名过半二元组 / 短题名整串）判 录音转写.txt 是不是本讲，0 命中就明确警告——v14.1 那份转写讲的是另一讲（手套配对/背包DP/云朵），照它写会把整份笔记写错，而 verify 不会红",
+        "place_figures.py 新增 --auto：按「纪要小节 → 题号」自动归位（H3 随 H2，归不到题的节进知识纲要），12/12 全对，映射表从 12 条降到 0 条；bootstrap 自动调用并在收尾清单里点名待人工项。修 to_kg 被后续赋值冲掉的 bug（3 张理论图搬不动、图注成孤儿）",
+        "新增 scripts/fig_preview.py：所有 figure.dv 各自截图拼成一张 + 四条几何判据（尺寸 0 / 横向溢出 / 裸元素占比 / 文字过少）；iterate 默认跑（--no-figs 关），1.4 s 换掉上轮 4 次手工截图。整页联系图看「版面塌没塌」，图件联系图看「单个 figure 里挤不挤」",
+        "gen_figure_css.py：修 main() 从不 sys.exit 的 bug（「fail-fast」其实一直是 0）；「未桥接变量」转硬判据并补 15 个 VAR_ALIAS（历史纪要两套模板的 --code-*/--orange-*/--teal-* 等），新增「纪要有规则、产物里没有 = 裁剪丢了」硬判据（区分上游缺陷与我们自己的 bug），--strict / --allow-unbridged 两个档，报告落盘 .build/figure-css-report.json 供 brief 引用",
+        "gen_plan.overlap 的短题名加分改成「整串出现」：原来只要字符数 ≤2 就 +3，导致「gcd 与 lcm」靠一个「与」字跟任何中文正文匹配（把纪要 3 节正文抢给了 A2005）；scaffold._first_sentence 对列表正文只看第一条，PART 副标题不再把三条学习目标粘成一句",
+        "文档：SKILL.md 新增 v15 小节（含三个值得单独记的判断与实测表）、工作流总览加 0a 依赖体检与 5b 自动归位、参考文件补三个新脚本、常见错误补 7 行；pitfalls 新增 C20/C21/C22（判据分不开两种「没样式」、realpath 判同一性、局部变量被重新赋值冲掉）与 D19/D20/D21（v15 速度账、图件联系图、归位自动化）；CHANGELOG 新增 v15 小节"
+      ]
+    },
+    {
+      "version": "2.8.2",
+      "notes": [
+        "v14.1 实测：算法七第 9 讲（数论与容斥，4 题 / 6 板书图 / 12 figure / 1 个可交互件）用新流程跑通，交付算法七_09课堂笔记.html（1.29 MB / 16 屏）。bootstrap 1.1 s 铺场，人写约 40 分钟，iterate 3.1 s 全绿（TODO 0、讲透档 4/4），selftest 13 讲全部通过",
+        "gen_figure_css.py 的 VAR_ALIAS 补五个「红绿对照」变量（--accent-border / --bad-border / --good / --good-soft / --good-border）：纪要把它们定义在 :root，:root 被丢弃后图件里 border-color/color 解析失败，症状是「✓ 正确做法」的绿框消失、文字退回初始黑；verify 的「var() 引用都有定义」只扫行内 var()，扫不到图件 CSS 规则体，所以这条只有生成器的「未桥接变量」自检能报（pitfalls A15）",
+        "assets/figure.css 补 .formula-main / .fmod：纪要同一套模板偶有把公式条写成 formula-main，而它自己的 CSS 只定义 .formula，裁剪器于是把这族类裁掉 → 公式条没有底色、不居中、不等宽；生成器只在「需要自己补的 class」里给一行警告（退出码 0），容易被略过（pitfalls A16）",
+        "typst_html.py 两个 bug（都属「把 typ 源码摆到页面上」）：parse_sections 没跳过 `//` 注释与 `#image(` 行，于是 `= 知识纲要` 的正文第一段是一整行 oiAssist 标记、PART 副标题也是它；另把 `=== 名称` 排成 <p>=== …</p>。现在跳过这两类行，并把 `=== 名称` 转 <h4 class=\"sub\">（pitfalls C19）",
+        "材料核对新增一条纪律：同目录的 录音转写.txt 可能是别的讲次（本次第 9 讲目录里的转写通篇讲「手套配对 / 背包 DP / 云朵」）。判断只看两处——纪要标题是否与 typ 的 title 同主题、纪要 createTimeMs 是否落在该班次时段；verify 只比题号/代码/图数，正文讲错它是不会红的（pitfalls D18）",
+        "本讲踩到的可复用做法：gen_spec 对含 \\begin{cases} 的题面拒写盘 → 照 skill 既定做法手写四行题面卡、不改班测原文；A2005 的两张竖版板书拆成两个独立 details.board（打印时比 details.board.multi 稳）；唯一那个四页签交互件补语义断言（四个页签分别吐 (e+1)^N / e^N / e^N / (e−1)^N，末条式子必须含「− 2·e^N」与「+ (e−1)^N」），每条 check 自己 reload",
+        "文档同步：pitfalls 新增 A15 / A16 / C19 / D18；CHANGELOG 新增 v14.1 小节与轮次索引行；SKILL.md 增补 v14.1 一段与常见错误表对应的四行"
+      ]
+    },
+    {
+      "version": "2.8.1",
+      "notes": [
+        "文档重构：README 与 CHANGELOG 分工。README 回到「怎么用」（定位、快速开始、目录、已知取舍、依赖、DSH 发现方式，约 215 行）；每一轮迭代的细节——v2~v14 的核心变化、各轮修掉的静默缺陷表、耗时账、验证记录——整体搬进新增的 CHANGELOG.md（约 350 行，按轮次索引 + 历代核心变化摘要 + 各版本小节 + 验证记录组织）",
+        "搬走的具体内容：README 原有的 v14 / v13 / v11 / v10 / v9 / v7 / v4 / v3 / v2 九个「修掉的 N 个真问题」整节、v5「为什么把 5–8 步合成一条命令」的耗时表、v8/v13 的核心变化叙述、以及「验证记录」的全部实测表；README 只留一句「typ 是唯一真源 + 坑已变成机器判据 + 一轮 6~14 s」的摘要与 CHANGELOG 入口",
+        "CHANGELOG.md 新增「轮次索引」表（v14→2.8.0、v13→2.7.0、v11/v10→2.6.0、v9→2.5.0、v8→2.4.0、v7→2.3.0、v5/v6→2.1.0~2.3.0、v4→2.2.0、v3→2.1.0、v2→2.0.0），说明「版本号以 skill.json 为准，v2~v14 是内部别名」，避免两套编号各说各话",
+        "CHANGELOG.md 顶部说明与 skill.json 的 changelog 字段对应同一批改动：本文件给人读的完整版，skill.json 是机器可读摘要。本次同步在 skill.json 补了这条 2.8.1 记录，两处不重复铺陈同一批技术细节",
+        "skill.json 的 resources 未收录 CHANGELOG（它是给维护者看的文档，不是 skill 运行期资源），entry 仍是 SKILL.md；SKILL.md 与 references/ 本轮未改——它们的 v13/v14 小节讲的是「怎么用」，不是「迭代历史」，本就该留在原地"
+      ]
+    },
     {
       "version": "2.8.0",
       "notes": [
