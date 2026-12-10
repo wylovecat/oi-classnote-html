@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.9",
+  "version": "2.9.10",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -83,6 +83,16 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.10",
+      "notes": [
+        "v15.10 修打印路径：同一台机器上 doctor 与 browser_check 都正常，iterate --pdf 却报「找不到 Chromium」",
+        "根因：浏览器路径有两份发现逻辑——browser_check 用 playwright 的 chromium.executable_path，to_pdf.find_chrome 自己按 chromium-*/chrome-linux/chrome 扫；新版 playwright 目录是 chrome-linux64，扫不到（C35）",
+        "修法：find_chrome 先问 playwright（与浏览器层同一个可执行文件），拿不到再退回目录扫描，并把 chrome-linux64 加进模式表",
+        "复演新增 --pdf 烟测（默认不跑，约 +3 s）：跑 iterate --pdf 并检查 pdf_audit 与 PDF 产出；夹具上 6 页 / 0.42 MB / 「通过 ✓」，整轮 3.2 s",
+        "SKILL 复演小节与 README 命令表补 --full --pdf；pitfalls 新增 C35 与一条交付清单"
+      ]
+    },
     {
       "version": "2.9.9",
       "notes": [

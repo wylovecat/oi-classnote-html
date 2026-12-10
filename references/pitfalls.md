@@ -1696,6 +1696,25 @@ typ 里如果先有一句本地 helper 的默认值——
 **它怎么被拦住**，否则它迟早会以正式内容的身份出现在交付物里。
 
 
+### C35 同一个依赖，两条路径各推一遍（v15.10 新增）
+
+**症状**：`doctor.py` 显示 chromium ✓、`browser_check` 能跑，而 `iterate.py --pdf`
+报「找不到 Chromium」。人在同一台机器上看到两个相反的结论。
+
+**根因**：发现逻辑写了两份——
+
+- 浏览器层用 **playwright 的** `chromium.executable_path`；
+- `to_pdf.find_chrome()` 自己按 `~/.cache/ms-playwright/chromium-*/chrome-linux/chrome` 扫。
+
+新版 playwright 的目录是 `chrome-linux64`（多一个 `64`），于是 `to_pdf` 扫不到。
+**同一个东西的两种发现方式，迟早会分叉。**
+
+**修法**：优先问 playwright 要路径，拿不到再退回目录扫描（并把新布局加进模式表）。
+
+**教训**：依赖的「位置」只该有一个来源。和 C11（同一条判据写两份）、C4（题名手抄）
+是一族：**能推到同一个源的，就不要各写一份**。
+
+
 ## D 类：风格与惯例
 
 ### D1 产物命名
@@ -2397,6 +2416,7 @@ cat warns.md | python scripts/set_warns.py --root . --stdin
       有人可能打印 → 必须跑完整流程（半空页只有打印层看得见）
 - [ ] 从纪要抄来的 `app.js` 删掉了「给所有 `pre.code` 重新着色」那一段，复制按钮能点（见 D12）
 - [ ] `progress.py` 报的那一档**写在交付说明里**（草稿档 / 讲透档，见 D13）
+- [ ] 需要打印时跑过 `iterate.py --pdf`（或 `rehearse.py --full --pdf`），pdf_audit 通过（见 C35）
 - [ ] 收尾跑的是 `finish.py`（不用再手敲 4 条命令），且它报「回写 N 题 ｜ 重建 ✓ ｜ 校验 ✓」
 - [ ] `gen_typ_back.py --apply` 之后，`bootstrap --force` 重建、`iterate --fast` 仍全绿，
       且页面上能找到回写的那句话（见 D28）

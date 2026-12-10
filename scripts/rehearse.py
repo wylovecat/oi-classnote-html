@@ -97,6 +97,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--full', action='store_true',
                     help='加上浏览器层与联系图（iterate 默认一轮）')
+    ap.add_argument('--pdf', action='store_true',
+                    help='额外验一次打印路径（to_pdf + pdf_audit，约 +3 s）')
     ap.add_argument('--keep', action='store_true', help='保留临时目录')
     a = ap.parse_args()
 
@@ -174,6 +176,19 @@ def main():
     if shutil.which('typst'):
         typst_ok = 'typst ✓' in out3
 
+    # 打印路径是**可选**的（v8 定调：交付物是 HTML），但「可选」不等于「可以坏」。
+    # 有人要打印时会跑 `iterate --pdf`——这里验一次 to_pdf + pdf_audit 真的能出。
+    pdf_ok = None
+    if a.pdf:
+        rc_pdf, out_pdf, dt_pdf = run([py, os.path.join(HERE, 'iterate.py'),
+                                       '--root', '.', '--build-dir', '.build',
+                                       '--pdf'], lesson)
+        pdfs = glob.glob(os.path.join(lesson, '*.pdf'))
+        pdf_ok = rc_pdf == 0 and 'pdf_audit' in out_pdf and bool(pdfs)
+        print('  打印路径   %5.2f s   %s' % (dt_pdf, '✓ PDF + 体检' if pdf_ok else '✗ 见下'))
+        if not pdf_ok:
+            print('\n'.join(out_pdf.splitlines()[-10:]))
+
     # 回写的内容要真的出现在**从 typ 重建**的页面上：只写进 typ、页面没变，
     # 等于「回写了一半」（比如插到了别的小节、或转义把文字吃掉了）。
     page2 = ''
@@ -217,6 +232,8 @@ def main():
          typst_ok if typst_ok is not None else True,
          '' if typst_ok is not None else '（未装 typst，跳过）'),
         ('构建与校验全绿', ok, ''),
+        ('打印路径可导出（--pdf）', pdf_ok if pdf_ok is not None else True,
+         '' if pdf_ok is not None else '（未要求，跳过）'),
         ('有产物 HTML', bool(htmls), '%.0f KB' % size),
     ]
     bad = [name for name, passed, _d in checks if not passed]

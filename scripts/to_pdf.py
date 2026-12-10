@@ -54,10 +54,26 @@ except Exception as _e:      # _deps 自己出问题时别把脚本一起带崩
 
 
 def find_chrome():
-    """优先用环境变量，其次在常见 browsers 目录里找最新版。"""
+    """优先用环境变量，其次问 playwright，最后在常见 browsers 目录里找最新版。
+
+    v15.10：以前只按 `chromium-*/chrome-linux/chrome` 这类**固定目录名**找。
+    新版 playwright 的布局是 `chromium-1255/chrome-linux64/chrome`（多一个 `64`），
+    于是 doctor 装好了 chromium、browser_check 也能跑，`--pdf` 却报「找不到 Chromium」——
+    同一台机器上两条路径的发现逻辑不一致。现在先用 playwright 自己的
+    `executable_path`（它就是浏览器层在用的那个），再退回目录扫描。
+    """
     env = os.environ.get('OI_CHROME')
     if env and os.path.exists(env):
         return env
+
+    try:                                  # 与 browser_check 用同一个浏览器，别两套
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            path = pw.chromium.executable_path
+        if path and os.path.exists(path):
+            return path
+    except Exception:                     # noqa: BLE001 —— 没装 playwright 就退回目录扫描
+        pass
 
     bases = [
         os.path.expanduser('~/.office-raccoon/agent/browsers'),
@@ -67,6 +83,7 @@ def find_chrome():
     pats = ['chromium-*/chrome-win64/chrome.exe',
             'chromium-*/chrome-win/chrome.exe',
             'chromium-*/chrome-linux/chrome',
+            'chromium-*/chrome-linux64/chrome',      # 新版 playwright 的目录名
             'chromium-*/chrome-mac/Chromium.app/Contents/MacOS/Chromium']
     found = []
     for b in bases:

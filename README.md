@@ -63,6 +63,7 @@ python scripts/selftest.py --root ../..        # 全部课次，约 8 s
 python scripts/selftest.py --root ../.. --selfcheck   # 反向测试它自己
 python scripts/selftest.py --prefill                  # 预填解析的九条回归用例，0.1 s
 python scripts/rehearse.py                            # 合成讲次复演：铺场→写到→全绿，约 1 s
+python scripts/rehearse.py --full --pdf               # 发版前：含浏览器层与打印路径，约 6 s
 
 # 4. 机械部分全部生成，人只写讲解
 python scripts/extract_figures.py ".recap/<纪要>.html" -o .build/svg   # figure + 补 id + 修 viewBox
@@ -93,7 +94,7 @@ oi-classnote-html/
 ├── SKILL.md                          主流程（9 步 + 四条硬约束）
 ├── README.md                         怎么用（本文件）
 ├── CHANGELOG.md                      迭代历史：每轮修掉哪些静默缺陷、判据怎么加、实测账
-├── skill.json                        元数据（v2.9.9）
+├── skill.json                        元数据（v2.9.10）
 ├── references/
 │   ├── typst-notes-format.md         typ 语法、oiAssist 标记块、classnote 版式
 │   ├── html-structure.md             DOM 约定、组件清单、校验判据

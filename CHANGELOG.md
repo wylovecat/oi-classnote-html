@@ -55,6 +55,7 @@ Demo 数据与题面不一致、重复 id、Demo 点不动，这五类都不会�
 
 | 轮次 | 一句话 | 对应版本 |
 | --- | --- | --- |
+| v15.10 | 打印路径修好：`to_pdf` 问 playwright 要浏览器路径（新版目录叫 `chrome-linux64`）；复演加 `--pdf` 烟测 | 2.9.10 |
 | v15.9 | 收尾一条命令：`finish.py` = 构建 → 回写 → 重建 → 校验 → 编译，4 次调用合成 1 次 | 2.9.9 |
 | v15.8 | 一轮写完整讲的易错点：`set_warns` 收一份 Markdown、`--check` 看状态；少 3~5 次工具往返 | 2.9.8 |
 | v15.7 | 易错点先填成「草稿」：`verify` 拦「草稿」、回写拒写草稿；`--force` 覆盖分段前先备份 | 2.9.7 |
@@ -80,6 +81,34 @@ Demo 数据与题面不一致、重复 id、Demo 点不动，这五类都不会�
 版本号以 `skill.json` 为准；轮次号 v2~v14 是同一套迭代的内部别名。
 
 ---
+
+## v15.10：打印路径的浏览器发现与浏览器层不一致
+
+**症状**：同一台机器上 `doctor.py` 报 chromium ✓、`browser_check` 跑得好好的，
+但 `iterate.py --pdf` 直接红：**「找不到 Chromium。请用 --chrome 指定，或设置 OI_CHROME。」**
+PDF 是可选交付物，可「可选」不等于「可以坏」——真有人要打印时就卡在这。
+
+**根因**：两条发现逻辑：
+
+| 谁 | 怎么找 |
+| --- | --- |
+| `browser_check` / `doctor` | 用 **playwright 的** `chromium.executable_path` |
+| `to_pdf.find_chrome()` | 只在 `~/.cache/ms-playwright` 下按 `chromium-*/chrome-linux/chrome` 扫 |
+
+新版 playwright 的目录是 `chromium-1255/chrome-linux64/chrome`（多一个 `64`），
+固定目录名扫不到。**同一个依赖，两个地方各推一遍路径**——C11 那类错误的又一例。
+
+**修法**：`find_chrome()` 先问 playwright（与浏览器层用同一个可执行文件），
+拿到才退回目录扫描，并把 `chrome-linux64` 加进模式表。
+
+**验证**：复演新增 `--pdf` 烟测（默认不跑，约 +3 s）：
+
+```bash
+python scripts/rehearse.py --full --pdf
+```
+
+夹具上：6 页 / 0.42 MB / pdf_audit「通过 ✓」，整条 `--pdf` 一轮 3.2 s。
+
 
 ## v15.9：收尾一条命令（build → 回写 → 重建 → 校验 → 编译）
 
