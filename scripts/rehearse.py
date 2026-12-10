@@ -135,6 +135,10 @@ def main():
     n_board = len(cfg.get('images') or {})
     print('  铺场        %5.2f s   预填 %d 张卡 / %d 字   图件 %d   TODO %d'
           % (dt, pre_cards, pre_chars, n_figs, todo0))
+    # brief 必须在**第一次**铺场后读：回写 #warn 之后，已有易错点的题不会再给候选
+    brief_p = os.path.join(lesson, '.build', 'brief.md')
+    brief = open(brief_p, encoding='utf-8').read() if os.path.exists(brief_p) else ''
+    n_cand_q = brief.count('**易错候选**')
 
     n_fill = fill_warns(lesson)
     print('  写易错点    %s   代填 %d 张卡（模拟人写 2~4 条）'
@@ -151,9 +155,37 @@ def main():
     if not ok:
         print('\n'.join(out2.splitlines()[-14:]))
 
-    brief_p = os.path.join(lesson, '.build', 'brief.md')
-    brief = open(brief_p, encoding='utf-8').read() if os.path.exists(brief_p) else ''
-    n_cand_q = brief.count('**易错候选**')
+    # ---- 回写：页面上的易错点 → typ 的 #warn → 再从 typ 重建一遍 ----
+    # 这一步以前是手工的（抄 HTML、补 typ 语法、`> # @` 转义），
+    # 而且回写完必须能从 typ 重建出同样的页面，否则「回写」等于没写。
+    rc3, out3, dt3 = run([py, os.path.join(HERE, 'gen_typ_back.py'),
+                          '--root', '.', '--apply'], lesson)
+    n_back = field(r'已回写 (\d+) 题', out3, 0, int)
+    typ_after = open(os.path.join(lesson, '课堂笔记.typ'), encoding='utf-8').read()
+    wrote = rc3 == 0 and n_back > 0 and '#warn[' in typ_after
+    rc4, _out4, dt4 = run([py, os.path.join(HERE, 'bootstrap.py'),
+                           '--root', '.', '--force'], lesson)
+    rc5, out5, dt5 = run([py, os.path.join(HERE, 'iterate.py'), '--fast'], lesson)
+    ok2 = rc4 == 0 and rc5 == 0 and '未通过' not in out5
+    # 回写出来的 Typst 必须能编译（`<` `#` `@` 转义错了这里才会红）。
+    # 没装 typst 的机器跳过，不算失败——但装了就必须过。
+    typst = shutil.which('typst')
+    typst_ok = None
+    if typst:
+        rc6, _out6, _dt6 = run([typst, 'compile', '课堂笔记.typ',
+                                os.path.join(lesson, '.build', '_rehearse.pdf')], lesson)
+        typst_ok = rc6 == 0
+    # 回写的内容要真的出现在**从 typ 重建**的页面上：只写进 typ、页面没变，
+    # 等于「回写了一半」（比如插到了别的小节、或转义把文字吃掉了）。
+    page2 = ''
+    htmls2 = glob.glob(os.path.join(lesson, '*课堂笔记*.html'))
+    if htmls2:
+        page2 = open(sorted(htmls2, key=os.path.getmtime)[-1], encoding='utf-8').read()
+    round_trip = '二分方向写反' in page2
+    print('  回写 typ    %5.2f s   写入 %d 题；再铺场+校验 %5.2f s   %s'
+          % (dt3, n_back, dt4 + dt5, '✓ 仍全绿' if ok2 else '✗ 回写后不一致'))
+    if not ok2:
+        print('\n'.join(out5.splitlines()[-12:]))
 
     htmls = glob.glob(os.path.join(lesson, '*课堂笔记*.html'))
     size = os.path.getsize(htmls[0]) / 1024.0 if htmls else 0
@@ -174,6 +206,12 @@ def main():
         ('易错候选 ≥ %d 题' % WARN_CAND_MIN, n_cand_q >= WARN_CAND_MIN,
          '%d 题' % n_cand_q),
         ('作业提示按小节渲染', hint_ok, '不算题卡'),
+        ('易错点写回 typ', wrote, '%d 题' % n_back),
+        ('回写内容出现在重建后的页面', round_trip, ''),
+        ('回写后从 typ 重建仍全绿', ok2, ''),
+        ('回写后的 typ 能 typst compile',
+         typst_ok if typst_ok is not None else True,
+         '' if typst_ok is not None else '（未装 typst，跳过）'),
         ('构建与校验全绿', ok, ''),
         ('有产物 HTML', bool(htmls), '%.0f KB' % size),
     ]

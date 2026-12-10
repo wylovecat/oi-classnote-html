@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.5",
+  "version": "2.9.6",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -25,6 +25,7 @@
       "references/pitfalls.md"
     ],
     "scripts": [
+      "scripts/gen_typ_back.py",
       "scripts/rehearse.py",
       "scripts/_console.py",
       "scripts/qq_recap.py",
@@ -80,6 +81,18 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.6",
+      "notes": [
+        "v15.6 目标：回写 typ 不再手抄。预填之后只剩易错点是「页面有、typ 没有」的内容，而手抄要处理 `<` `#` `@` 转义与 list/代码行内格式（D24）",
+        "新增 scripts/gen_typ_back.py：读成品 HTML，把每张卡 .callout.warn 转成 Typst（<code>→反引号、<b>→单星、<ul>→- 、<br>→换行、< # @ $ 转义）；typ 里已有 #warn 的题自动跳过；--apply 插到该题 `=== 关键思路` 末尾，原文件备份到 .build/typ-backup/；一张卡多个 warning 按题聚合一次插入",
+        "回写纪律：完成标准不是「typ 里有了」，而是「从 typ 重建出来的页面里也有」——复演里固定 `--apply → bootstrap --force → iterate --fast` 两步并断言「回写内容出现在重建后的页面」（D28）",
+        "复演实测：1 题回写 0.28 s、typst compile 通过、重建后 verify 仍全绿；冷启动从 1.0 s → 2.2 s（多的是回写与二次重建）",
+        "rehearse 新增断言：易错点写回 typ / 回写内容出现在重建后的页面 / 回写后从 typ 重建仍全绿；brief 改在第一次铺场后读取（否则已有 #warn 的题不再给候选）",
+        "SKILL 第 9 步重写：先跑工具再手改例外，说明只回写 .callout.warn、其余内容来自 typ/纪要",
+        "pitfalls 新增 D28 与两条交付清单"
+      ]
+    },
     {
       "version": "2.9.5",
       "notes": [

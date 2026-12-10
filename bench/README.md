@@ -7,7 +7,8 @@ bench/lecture/
 ├── 课堂笔记.typ          2 题（A0001 两数之和 / A0002 区间最大值）
 ├── img/                  3 张板书图（2 张题卡 + 1 张知识纲要的节级图）
 ├── 复演纪要.html         合成纪要（part-head / h2 小节 / 2 个 figure / 1 段脚本）
-└── 班测/复演卷/           2 份题面 md（gen_spec 的输入）
+├── 班测/复演卷/           2 份题面 md（gen_spec 的输入）
+└── （.recap 由 rehearse 临时拷贝，仓库里不放）
 ```
 
 写法和真实 typ 一致：`= PART`、`== A1234 题名`、`=== 关键思路`、
@@ -36,6 +37,7 @@ python scripts/rehearse.py --keep   # 保留临时目录，产物可打开看
 | `PREFILL_MIN_CHARS` | 400 | typ 里两题的题意 + `#tip` 讲解，实测 477 字 |
 | `PREFILL_MIN_CARDS` | 2 | 两张卡都要有预填 |
 | `TODO_AFTER_FILL` | 0 | 代填易错点后必须清零 |
+| `WARN_CAND_MIN` | 1 | brief 里至少要摘出一条「易错候选」 |
 | `N_FIGURES` | 2 | 纪要里 2 个 figure |
 | `N_BOARD_IMAGES` | 3 | 2 张题卡板书 + 1 张节级图 |
 

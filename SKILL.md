@@ -1691,10 +1691,27 @@ document.getElementById('ogVerdict').textContent   // 应判 AFK
 ## 第 9 步：把内容回写 typ（别只做 HTML）
 
 typ 是老师上课用的那一份，HTML 是发给学生的。只改 HTML，两边的讲解会越差越远。
-把 HTML 里新写的内容按 typ 语法补回去，再 `typst compile` 验证：
 
-- **题意 / 思路**：每题在 `=== 板书分析` 前插入两节，公式用行内代码而不是 `$...$`
-- **`#tip[ ]` / `#warn[ ]`**：对应 HTML 的 `.callout.tip/.warn`
+**先跑工具，再手改例外**（v15.6）：
+
+```bash
+python scripts/gen_typ_back.py --root .          # 只出片段 .build/typ-warns.typ
+python scripts/gen_typ_back.py --root . --apply  # 写进 课堂笔记.typ（原文件先备份）
+typst compile 课堂笔记.typ
+python scripts/bootstrap.py --root . --force     # 从 typ 重建，确认页面没变
+python scripts/iterate.py --fast                 # 必须仍全绿
+```
+
+它只回写**页面里才有、typ 里没有**的那部分：`.callout.warn` → `#warn[…]`
+（题意 / 思路 / 图注都来自 typ 或纪要，不需要回写；typ 里已经有 `#warn` 的题自动跳过）。
+转义、行内代码、列表都按 typ 语法转好，省掉 D24 那类「`i<m` 被当成 label」的编译坑。
+
+**回写完必须能从 typ 重建出同样的页面**：只写进 typ、页面没变，等于回写了一半
+（插错小节、转义把字吃掉）。`rehearse.py` 把这条做成了断言
+「回写内容出现在重建后的页面」。其余要手改的地方：
+
+- **题意 / 思路**：改 typ 的 `=== 关键思路` 正文，公式用行内代码而不是 `$...$`
+- **`#tip[ ]` / `#note[ ]`**：对应 HTML 的 `.callout.tip/.note`
 - **作业布置 / 下节预告**：把占位符 `……` 换成真内容
 
 三个 typst 语法坑：
