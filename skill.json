@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.12",
+  "version": "2.9.13",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -25,6 +25,7 @@
       "references/pitfalls.md"
     ],
     "scripts": [
+      "scripts/_typfile.py",
       "scripts/finish.py",
       "scripts/set_warns.py",
       "scripts/gen_typ_back.py",
@@ -83,6 +84,17 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.13",
+      "notes": [
+        "v15.13 修回写 typ 的换行：教师 typ 多为 Windows CRLF，Python 读时归一成 LF，两个回写工具写回时——gen_typ_draft 用 newline='\\n' 永远写 LF；gen_typ_back 默认参数跟平台走。结果内容没变但 git diff 整份文件都成了改动（C38）",
+        "新增 scripts/_typfile.py：read_typ 保留 CRLF 标记并规范化成 LF，write_typ 用 newline='' + 手动拼回原风格；gen_typ_draft --apply 与 gen_typ_back --apply 都改走它",
+        "两个工具的备份统一成 .build/typ-backup/课堂笔记.<时分秒>.typ，先后执行不互相覆盖",
+        "rehearse --variants 增加第三个变体「CRLF typ」：把夹具 typ 转 CRLF 后跑 bootstrap → set_warns → build → gen_typ_back --apply，断言回写后仍是 CRLF（无孤立 LF 行）",
+        "pitfalls 新增 C38 与一条清单；README 目录补 _typfile.py",
+        "同一族：UTF-8 BOM 贴在第一个 `=` 前面时，typ_skeleton/typst_html 匹配不到该标题、整节静默丢失；两个解析入口都先 lstrip('\\ufeff')，selftest --prefill 加一条用例"
+      ]
+    },
     {
       "version": "2.9.12",
       "notes": [

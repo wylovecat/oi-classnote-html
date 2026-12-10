@@ -29,12 +29,14 @@ import os
 import re
 import shutil
 import sys
+import time
 
 from bs4 import BeautifulSoup
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import typst_html  # noqa: E402
+import _typfile    # noqa: E402 —— 回写时保留 typ 原来的 CRLF/LF
 
 try:
     import _console; _console.utf8()
@@ -168,7 +170,7 @@ def main():
     typ_path = os.path.join(root, '课堂笔记.typ')
     if not os.path.exists(typ_path):
         sys.exit('找不到 %s' % typ_path)
-    typ = read(typ_path)
+    typ, typ_crlf = _typfile.read_typ(typ_path)
     have_warns = {q for q, v in typst_html.parse_lesson(typ).items() if v.get('warns')}
 
     html_path = find_html(root, a.html)
@@ -231,9 +233,13 @@ def main():
         elif n:
             bak = os.path.join(bdir, 'typ-backup')
             os.makedirs(bak, exist_ok=True)
-            shutil.copy2(typ_path, os.path.join(bak, '课堂笔记.typ'))
-            open(typ_path, 'w', encoding='utf-8').write(new)
-            print('已回写 %d 题 → %s（备份在 %s）' % (n, typ_path, bak))
+            # 带时分秒：`gen_typ_draft --apply` 也往这里备份，别互相覆盖
+            stamp = time.strftime('%H%M%S')
+            bak_p = os.path.join(bak, '课堂笔记.%s.typ' % stamp)
+            shutil.copy2(typ_path, bak_p)
+            _typfile.write_typ(typ_path, new, typ_crlf)
+            print('已回写 %d 题 → %s（备份 %s）' % (n, typ_path,
+                                                os.path.relpath(bak_p, root)))
         else:
             print('! 一段都没插进去：检查每题是否已有「=== 关键思路」且没有 #warn')
 

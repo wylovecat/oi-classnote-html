@@ -39,6 +39,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import _typfile  # noqa: E402 —— 回写时保留 typ 原来的 CRLF/LF
 
 try:
     import _console; _console.utf8()
@@ -192,7 +193,7 @@ def main():
     typ_path = os.path.join(root, '课堂笔记.typ')
     if not os.path.exists(typ_path):
         sys.exit('找不到 课堂笔记.typ')
-    typ = read(typ_path)
+    typ, typ_crlf = _typfile.read_typ(typ_path)
     info = typ_skeleton.parse(typ)
     pre = typst_html.parse_lesson(typ)
 
@@ -274,7 +275,7 @@ def main():
                 os.makedirs(bak_dir, exist_ok=True)
                 stamp = time.strftime('%H%M%S')
                 shutil.copy2(typ_path, os.path.join(bak_dir, '课堂笔记.%s.typ' % stamp))
-                io.open(typ_path, 'w', encoding='utf-8', newline='\n').write(new)
+                _typfile.write_typ(typ_path, new, typ_crlf)
                 print('已插进 typ %d 题：%s（备份 .build/typ-backup/课堂笔记.%s.typ）'
                       % (len(done), ' '.join(done), stamp))
             else:

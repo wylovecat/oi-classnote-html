@@ -55,6 +55,7 @@ Demo 数据与题面不一致、重复 id、Demo 点不动，这五类都不会�
 
 | 轮次 | 一句话 | 对应版本 |
 | --- | --- | --- |
+| v15.13 | 回写 typ 保留原换行：Windows 的 CRLF 不再被整份改成 LF | 2.9.13 |
 | v15.12 | typ 草稿不再带题号标题（整块粘贴会让同一题出现两次）；`--apply` 一键插进 typ | 2.9.12 |
 | v15.11 | 支持「纯文字纪要」：没有 figure 不再堵死整条链；`verify` 的 0 引用按「有没有交互件」判 | 2.9.11 |
 | v15.10 | 打印路径修好：`to_pdf` 问 playwright 要浏览器路径（新版目录叫 `chrome-linux64`）；复演加 `--pdf` 烟测 | 2.9.10 |
@@ -83,6 +84,39 @@ Demo 数据与题面不一致、重复 id、Demo 点不动，这五类都不会�
 版本号以 `skill.json` 为准；轮次号 v2~v14 是同一套迭代的内部别名。
 
 ---
+
+## v15.13：回写 typ 时别把整份文件的换行改掉
+
+教师的 `课堂笔记.typ` 大多是 Windows 写的（**CRLF**）。Python 读的时候默认会把
+`\r\n` 统一成 `\n`；两个回写工具再写回去时——
+
+| 工具 | 写回方式 | 结果 |
+| --- | --- | --- |
+| `gen_typ_draft --apply` | `newline='\n'` | **永远 LF**（Windows 上也是） |
+| `gen_typ_back --apply` | 默认 newline | Linux 上 LF、Windows 上 CRLF（跟着平台变） |
+
+内容没变，但 `git diff` 会把每一行都标成改动——老师一看「我整份笔记被动过」，
+要么整份提交、要么回滚，两种都比不改更糟。
+
+**修法**：新增 `scripts/_typfile.py`，两个回写工具统一走它：
+
+```python
+typ, crlf = _typfile.read_typ(path)   # 规范化成 LF + 记住原风格
+_typfile.write_typ(path, new, crlf)   # newline='' + 手动拼回原风格
+```
+
+顺带统一了备份命名：两个工具都写 `.build/typ-backup/课堂笔记.<时分秒>.typ`，
+先后执行不会互相覆盖。
+
+同一族的另一个 Windows 细节：**UTF-8 BOM**。它贴在第一个 `=` 前面时，
+`typ_skeleton` / `typst_html` 的正则匹配不到那一行标题，于是这一节被静默丢掉
+（后续正文归到上一节）。现在两个解析入口都先 `lstrip('\ufeff')`，
+`selftest --prefill` 加了一条用例。
+
+**复演新增第三个变体**（`--variants` 现在跑三个）：把夹具 typ 转成 CRLF，
+走完 `bootstrap → set_warns → build → gen_typ_back --apply`，断言
+「回写后仍是 CRLF、没有孤立 LF 行」。
+
 
 ## v15.12：typ 草稿的题号标题会把同一题变成两道
 

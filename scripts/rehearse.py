@@ -276,6 +276,37 @@ def main():
         if not a.keep:
             shutil.rmtree(droot, ignore_errors=True)
 
+    # 变体三：教师的 typ 是 Windows 写的（CRLF）。回写不能把整份文件改成 LF——
+    # 内容没错，但 `git diff` 会把每一行都标成改动（v15.13）。
+    crlf_ok = None
+    if a.variants:
+        croot = tempfile.mkdtemp(prefix='rehearse_crlf_')
+        clesson = os.path.join(croot, '01')
+        shutil.copytree(FIXTURE, clesson)
+        typ_p = os.path.join(clesson, '课堂笔记.typ')
+        txt = open(typ_p, encoding='utf-8').read()
+        open(typ_p, 'wb').write(txt.replace('\n', '\r\n').encode('utf-8'))
+        os.makedirs(os.path.join(clesson, '.recap'), exist_ok=True)
+        shutil.copy(os.path.join(FIXTURE, '复演纪要.html'),
+                    os.path.join(clesson, '.recap', 'recap.html'))
+        rc_c1, _o1, _ = run([py, os.path.join(HERE, 'bootstrap.py'),
+                             '--root', '.'], clesson)
+        md_c = '\n'.join('## %s\n%s' % (q, t) for q, t in FILL_WARNS.items())
+        rc_c2, _o2, _ = run([py, os.path.join(HERE, 'set_warns.py'),
+                             '--root', '.', '--stdin'], clesson, stdin_text=md_c)
+        rc_c3, _o3, _ = run([py, os.path.join(HERE, 'build.py'),
+                             '--root', '.', '--build-dir', '.build'], clesson)
+        rc_c4, out_c4, _ = run([py, os.path.join(HERE, 'gen_typ_back.py'),
+                                '--root', '.', '--apply'], clesson)
+        raw = open(typ_p, 'rb').read()
+        crlf_ok = (rc_c1 == 0 and rc_c2 == 0 and rc_c3 == 0 and rc_c4 == 0
+                   and '已回写' in out_c4
+                   and raw.count(b'\r\n') > 10
+                   and raw.count(b'\n') == raw.count(b'\r\n'))
+        print('  CRLF typ    %s   %s' % ('  —  ', '✓ 回写后仍是 CRLF' if crlf_ok else '✗ 换行被改掉了'))
+        if not a.keep:
+            shutil.rmtree(croot, ignore_errors=True)
+
     checks = [
         ('预填字数 ≥ %d' % PREFILL_MIN_CHARS, pre_chars >= PREFILL_MIN_CHARS,
          '%d 字' % pre_chars),
@@ -305,6 +336,8 @@ def main():
          '' if figless_ok is not None else '（未要求，跳过）'),
         ('空骨架题走草稿路径', draft_ok if draft_ok is not None else True,
          '' if draft_ok is not None else '（未要求，跳过）'),
+        ('CRLF typ 回写后换行不变', crlf_ok if crlf_ok is not None else True,
+         '' if crlf_ok is not None else '（未要求，跳过）'),
         ('有产物 HTML', bool(htmls), '%.0f KB' % size),
     ]
     bad = [name for name, passed, _d in checks if not passed]

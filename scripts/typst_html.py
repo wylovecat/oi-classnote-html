@@ -230,7 +230,13 @@ def sec_kind(title):
     return None
 
 
+def _strip_bom(t):
+    """去掉 UTF-8 BOM：它贴在第一个 `=` 前面时，那一节标题会静默丢失。"""
+    return t.lstrip('\ufeff') if t else t
+
+
 def parse_lesson(typ_text):
+    typ_text = _strip_bom(typ_text)
     """按题号取出「目的 / 思路正文 / 易错块」。
 
     返回 `{题号: {'name', 'purpose', 'body', 'warns'}}`。认
@@ -312,6 +318,7 @@ def parse_lesson(typ_text):
 
 
 def parse_sections(typ_text):
+    typ_text = _strip_bom(typ_text)
     """`= 学习目标` / `= 作业布置` / `= 下节预告` 这类一级小节 → HTML 片段。
 
     这三节的正文老师每次都写了（几条目标、作业清单、下讲内容），

@@ -327,6 +327,9 @@ def prefill_cases():
         ('// audio-sync 注释不进正文', 'audio-sync' not in plain(a1.get('body'))),
         ('空壳 tip 不留假正文', plain(a2.get('body')).strip() == ''
          and plain(a2.get('purpose')).strip() == ''),
+        # Windows 编辑器常加 UTF-8 BOM；它贴在第一个 `=` 前面时，那一节会被静默丢掉。
+        ('BOM 开头的标题不被丢掉',
+         '学习目标' in typst_html.parse_sections('\ufeff= 学习目标\n\n- 甲\n')),
     ]
     bad = [name for name, ok in checks if not ok]
     print('=== 预填回归用例（%d 条） ===' % len(checks))

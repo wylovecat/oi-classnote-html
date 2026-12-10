@@ -61,6 +61,9 @@ def _is_comment(line: str) -> bool:
 
 def parse(typ_text: str) -> dict:
     """返回 {parts, questions, images, codes, title}。"""
+    # Windows 编辑器常给 UTF-8 加 BOM。`\ufeff` 贴在第一个 `=` 前面时，
+    # 那一行的一级标题会被静默丢掉（它后面的正文就归到了上一节）。
+    typ_text = typ_text.lstrip('\ufeff')
     lines = typ_text.split('\n')
 
     parts = []          # [(标题, 起始行)]

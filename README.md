@@ -94,7 +94,7 @@ oi-classnote-html/
 ├── SKILL.md                          主流程（9 步 + 四条硬约束）
 ├── README.md                         怎么用（本文件）
 ├── CHANGELOG.md                      迭代历史：每轮修掉哪些静默缺陷、判据怎么加、实测账
-├── skill.json                        元数据（v2.9.12）
+├── skill.json                        元数据（v2.9.13）
 ├── references/
 │   ├── typst-notes-format.md         typ 语法、oiAssist 标记块、classnote 版式
 │   ├── html-structure.md             DOM 约定、组件清单、校验判据
@@ -107,6 +107,7 @@ oi-classnote-html/
 │   ├── typst_html.py                 ★ v14：typ 正文 → HTML 片段（预填用）
 │   ├── doctor.py                     ★ v15：依赖体检 / --fix 一键装齐（含 chromium）
 │   ├── _deps.py                      ★ v15：缺依赖时透明切换到已装齐的解释器
+│   ├── _typfile.py                   ★ v15.13：读写 typ 时保留原换行（Windows CRLF）
 │   ├── fig_preview.py                ★ v15：所有 figure 拼一张图 + 逐图几何告警
 │   ├── bootstrap.py                  ★ v14：一条命令铺场（v15：0.1 s，含图件自动归位）
 │   ├── gen_brief.py                  ★ v14：60 行 brief，取代三份长材料
