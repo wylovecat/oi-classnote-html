@@ -108,14 +108,19 @@ def main():
     ap.add_argument('--max-tiles', type=int, default=40)
     a = ap.parse_args()
 
-    os.makedirs(a.out, exist_ok=True)
+    # `--out` 既可给目录（默认 .build/preview，联系图写到 <out>/contact.png），
+    # 也可直接给一个 .png 文件路径——后者若被当成目录，会建出
+    # `contact.png/contact.png` 这样的怪路径（v15.34 实测踩到）。
+    out_is_file = a.out.lower().endswith('.png')
+    out_dir = (os.path.dirname(a.out) or '.') if out_is_file else a.out
+    os.makedirs(out_dir, exist_ok=True)
     if a.from_shot:
         # 复用 browser_check 已经截好的整页图：本轮 iterate 里的浏览器只启动一次。
         full = a.from_shot
         keep = True
         h = Image.open(full).height
     elif a.url:
-        full = os.path.join(a.out, '_screen_full.png')
+        full = os.path.join(out_dir, '_screen_full.png')
         keep = False
         h = _shoot(a.url, a.width, a.tile, full)
     else:
@@ -148,7 +153,7 @@ def main():
     for i, im in enumerate(ims):
         r, c = divmod(i, cols)
         sheet.paste(im, (gap + c * (a.thumb + gap), gap + r * (th + gap)))
-    out = os.path.join(a.out, 'contact.png')
+    out = a.out if out_is_file else os.path.join(a.out, 'contact.png')
     sheet.save(out)
 
     print('屏幕联系图：%s（%d 屏 → %d 列 × %d 行，%dx%d）'

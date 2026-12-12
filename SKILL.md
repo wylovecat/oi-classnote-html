@@ -563,6 +563,34 @@ cat warns.md | python scripts/set_warns.py --root . --stdin
 （好页面 / 坏页面），跑 `--selfcheck` 必须「坏的变红、好的判绿」，
 `rehearse --full` 里也钉了一条 `浏览器判据反向测试`。
 
+### v15.34：接手「已有成品 HTML、没有 .build」的讲次 + 两处判据补洞
+
+这一讲（周六 1720 算法六第 12 讲 · 树形DP1）不是从零做，而是**接手**：目录里只剩
+一份上次自动化留下的 `算法六_12课堂笔记_.html`（末尾下划线是备份标志），`.build/`、
+`.recap/` 都没了，而内容已到「讲透档」、`verify` 只差板书放大注入件一项。同班第 10、
+11 讲都是「`算法六_NN课堂笔记.html` + `.build/`」，所以规范交付要带工作区。
+
+**接手已有成品的做法（详见 pitfalls D37）**：以成型 HTML 为内容真源，反解出 `.build`
+（`<style>`→style.css、`<script>`→app.js、按 `part` 切 parts + 一个极简本地
+`build.py`：拼 parts → 注入 CSS/JS → 在 `</body>` 前注入 `zoom.html`），再 build。
+**不要重算图/代码/SVG**——parts 里已经是渲染好的成品。`finish.py` 自 v15.34 起能识别
+这种「build.json 无 `typ` 键 + 有本地 build.py」的反解工作区，走 local build.py →
+`gen_typ_back` → `verify` → `typst`（不再 `KeyError: 'typ'`）。`finish.py` 也补了
+`_console.utf8()`，Windows 下不再因 `✗` 崩在 `UnicodeEncodeError`。
+
+然后**逐图看联系图**时抓到两个静默缺陷（都已进判据）：
+
+| 缺陷 | 症状 | 修法 / 判据 |
+| --- | --- | --- |
+| 图件深色代码块**裸标识符深底深字**（A20） | `dfs u f dp` 这些没被 `.k` 包的文本退回 `--ink`（深色），整段只剩关键字/注释看得见 | `figure.dv pre code` 的 `color` 必须 `inherit`；`verify.py` 5e-2 + `regress` 新格 |
+| **标签挂错节点**（C50） | `dp=17` 的 `x=224` 应落在 `cx=350` 的节点下，俩标签挤成了「dp=1p=17」 | 几何判据判不了（需语义），`fig_preview` 联系图**逐图看**仍是必要步骤 |
+
+顺带修了 `screen_preview.py` 的 `--out`：给一个 `.png` 路径会被当目录、建出
+`contact.png/contact.png`；现在识别 `.png` 后缀当文件（D37 第 2 个坑）。
+
+判据改动都跑了反向测试：`regress.py` 现为 **10 格**（新增「图件代码块深色字」），
+`selftest --root` 20 讲、新判据 0 假阳性；`rehearse --full` 冷启动仍全绿。
+
 ### 复演：改完先跑一条命令
 
 真实讲次要等素材，**每一轮的改动怎么量**？用合成夹具：

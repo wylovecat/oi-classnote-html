@@ -33,6 +33,11 @@ import subprocess
 import sys
 import time
 
+try:                                   # Windows 控制台默认 GBK：print("✓/✗") 会抛 UnicodeEncodeError
+    import _console; _console.utf8()    # noqa: E402 —— 见 _console.py 的说明
+except ImportError:                     # 单独拷走某个脚本时退化为无操作
+    pass
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -68,6 +73,46 @@ def main():
         sys.exit('还没有 %s/build.json —— 先跑 bootstrap.py' % a.build_dir)
 
     py = sys.executable
+
+    # 反解工作区（接手「已有成品 HTML、没有 .build」的讲次，见 SKILL.md v15.34）：
+    # 这种 .build/build.json 里没有 `typ` 键——它不是 bootstrap 生成的那套 schema，
+    # 而是从成品反解出来的（parts 已含渲染好的内容，自带 `<build>/build.py`）。
+    # 此时 bootstrap --force 会用 TODO 骨架覆盖手写正文、iterate 也会因 build.json
+    # 缺 typ 直接 KeyError（v15.34 实测）。故走一条只依赖 local build.py +
+    # gen_typ_back + verify 的收尾链。
+    try:
+        import json as _json
+        with open(os.path.join(root, a.build_dir, 'build.json'), encoding='utf-8') as _f:
+            _cfg = _json.load(_f)
+    except Exception:                  # noqa: BLE001
+        _cfg = {}
+    _local_build = os.path.join(root, a.build_dir, 'build.py')
+    if 'typ' not in _cfg and os.path.exists(_local_build):
+        if a.dry_run:
+            print('会跑（反解工作区）：build.py → gen_typ_back --apply → verify → typst')
+            return 0
+        print('=== finish（反解工作区）：%s ===' % root)
+        run('构建', [py, _local_build], root)
+        ok, out = run('回写', [py, os.path.join(HERE, 'gen_typ_back.py'),
+                               '--root', root, '--build-dir', a.build_dir,
+                               '--apply'], root)
+        if '还是草稿' in out:
+            print(out.strip())
+            sys.exit('还有易错点是草稿：先改写成 ①②③')
+        cand = [p for p in glob.glob(os.path.join(root, '*课堂笔记*.html'))
+                if not os.path.basename(p).startswith('.')]
+        if not cand:
+            sys.exit('构建后找不到 *课堂笔记*.html')
+        product = sorted(cand, key=os.path.getmtime)[-1]
+        run('校验', [py, os.path.join(HERE, 'verify.py'),
+                     os.path.basename(product), '--typ', '课堂笔记.typ'], root)
+        typst = shutil.which('typst')
+        if typst:
+            run('编译', [typst, 'compile', '课堂笔记.typ',
+                        os.path.join(a.build_dir, '_finish.pdf')], root, allow_fail=True)
+        print('收尾完成（反解工作区）')
+        return 0
+
     steps = [
         # 先构建一次：把刚改过的分段**落成页面**，回写才有东西可读。
         # 不先构建的话，`gen_typ_back` 读到的是上一次的产物——要么是草稿、要么是旧文案。

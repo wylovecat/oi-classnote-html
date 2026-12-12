@@ -55,6 +55,7 @@ Demo 数据与题面不一致、重复 id、Demo 点不动，这五类都不会�
 
 | 轮次 | 一句话 | 对应版本 |
 | --- | --- | --- |
+| v15.34 | 接手「已有成品 HTML、没有 .build」的讲次：反解工作区 + 本地 build.py；图件深色代码块裸标识符深底深字（A20）与标签挂错节点（C50）；finish/screen_preview 两处修 | 2.9.34 |
 | v15.32 | 板书图点得开：`assets/zoom.html` 注入全屏查看器（按点击处缩放 / 拖动 / Esc），三条判据各管一层 | 2.9.32 |
 | v15.30 | 五处静默缺陷：目录丢掉无题 PART、`--force` 抹掉首屏图、双层「思路分析」h4、题面范围被硬换行截断、GBK 转写读崩 bootstrap | 2.9.30 |
 | v15.31 | `preflight.py`：开讲前 30 秒判「10 分钟 / 40 分钟」、点名阻塞项（D17 / D18 / 班次 / 缺卡） | 2.9.31 |
@@ -101,6 +102,40 @@ Demo 数据与题面不一致、重复 id、Demo 点不动，这五类都不会�
 | v2 | typ 成为唯一真源 | 2.0.0 |
 
 版本号以 `skill.json` 为准；轮次号 v2~v14 是同一套迭代的内部别名。
+
+---
+
+## v15.34：接手「已有成品 HTML」的讲次 + 两处静默缺陷判据
+
+这一轮不是从零做一讲，而是**接手**周六 1720 算法六第 12 讲（树形DP1）：目录里只剩
+一份上次自动化留下的 `算法六_12课堂笔记_.html`（末尾下划线是备份），`.build/`、
+`.recap/` 都没了，而内容已到「讲透档」、`verify` 只差板书放大注入件一项。
+
+**一、接手「已有成品、没有 .build」的做法（D37）**
+以成型 HTML 为内容真源反解出 `.build`：`<style>`→`style.css`、`<script>`→`app.js`、
+按 `<section class="part" id="partN">` 切成 template + part2/3/4 + footer，写一个
+极简本地 `build.py`（拼 parts → 注入 CSS/JS → 在 `</body>` 前注入 `zoom.html`），
+**不重算图/代码/SVG**。`build.json` 无 `typ` 键，作为「反解工作区」的识别标志。
+`finish.py` 现在据此走 local build.py → `gen_typ_back` → `verify` → `typst`，不再
+`KeyError: 'typ'`。踩到的坑记进 D37：`<script>` 切片若把开标签长度算进去，会产出
+`<script><script>`、浏览器报 `Unexpected token '<'`（`browser_check` 的 JS 错误判据抓住）。
+
+**二、图件深色代码块的裸标识符「深底深字」（A20）**
+`figure.dv pre` 把字色设成 `--code-ink`（浅），但一条 `figure.dv pre code{…color:var(--ink)}`
+把它覆盖成深色 → `dfs/u/dp` 这些裸标识符全黑。5e 只查 background、browser_check
+对比度量 `pre` 自身（浅），都抓不到。新增 `verify.py` 5e-2：有深色 `pre` 时
+`figure.dv pre code` 的 `color` 必须是 `inherit`。
+
+**三、标签挂错节点（C50）**
+`dp=17` 的 `x=224` 应落在 `cx=350` 的节点下，两个标签挤成「dp=1p=17」。几何判据判不了
+（要语义），记进 C50：`fig_preview` 联系图**逐图看**仍是必要步骤。
+
+**四、两处工具修复**
+- `finish.py` 入口补 `_console.utf8()`（Windows 下不再因 `print('✗')` 崩 `UnicodeEncodeError`）。
+- `screen_preview.py` 的 `--out` 给 `.png` 路径时当文件（原来当目录，建出 `contact.png/contact.png`）。
+
+判据改动都跑了反向测试：`regress.py` 现 **10 格**（新增「图件代码块深色字」）；
+`selftest --root` 20 讲、新判据 0 假阳性；`rehearse --full` 冷启动全绿。
 
 ---
 

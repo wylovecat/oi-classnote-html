@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.33",
+  "version": "2.9.34",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -90,6 +90,16 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.34",
+      "notes": [
+        "verify.py 5e-2 新增判据：图件深色代码块里裸标识符「深底深字」。根因：figure.dv pre code 被某条规则固定成 color:var(--ink)（深色文本色），盖掉了 pre 的浅色 --code-ink；5e 只查 background、browser_check 对比度量的是 pre 自身 color，都抓不到。算法六第12讲 dfs-backtrack-merge 的 dfs/u/dp 全黑（A20）",
+        "regress.py 新增第 10 格「图件代码块深色字」：注入 figure.dv pre code{color:var(--ink)} 必须变红；rehearse --full 全绿、selftest --root 20 讲新判据 0 假阳性",
+        "finish.py：入口补 _console.utf8()（Windows 不再因 print('✗') 崩 UnicodeEncodeError）；自动识别「反解工作区」（build.json 无 typ 键 + 有本地 build.py），走 local build.py → gen_typ_back → verify → typst，不再 KeyError: 'typ'（D37）",
+        "screen_preview.py：--out 给 .png 路径时当文件而非目录，修掉建出 contact.png/contact.png 的怪路径",
+        "SKILL.md 新增 v15.34；pitfalls 增 A20/C50/D37；symptoms 增五行：接手「已有成品 HTML、没有 .build」的讲次——以成型 HTML 反解 .build（切 parts + 极简本地 build.py + 注入 zoom），不重算图/代码/SVG；标签挂错节点几何判据看不见，fig_preview 联系图仍要逐图看"
+      ]
+    },
     {
       "version": "2.9.33",
       "notes": [

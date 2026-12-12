@@ -10,6 +10,10 @@
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
 | 图件里的代码块深底上叠一排浅色横条、字读不出 | `base.css` 的 `code` 浅底胶囊漏进深色 `<pre>`（`code` 是 inline，底按行盒铺开） | `figure.dv pre code{background:none}`；`verify.py` 第 5 组有判据 |
+| 图件代码块里标识符（`dfs`/`u`/`dp` 这些裸文本）深底深字、只剩关键字和注释看得见 | `figure.dv pre code` 被某条规则固定成 `color:var(--ink)`（深色文本色），盖掉了 `pre` 的浅色 `--code-ink` | 把该规则改成 `color:inherit`；`verify.py` 5e-2 有判据（A20，v15.34） |
+| 目录里只有一份成型的 `*_.html`（末尾下划线）、没有 `.build/` | 上一次自动化的产物留下了、工作区丢了 | 反解成 `.build`（style.css/app.js + 切 parts + 极简本地 build.py + 注入 zoom），不重算图/代码（D37，v15.34） |
+| `finish.py` 直接 `KeyError: 'typ'` / `bootstrap --force` 会把正文冲成 TODO | 用的是从成品反解的 `.build`（build.json 无 `typ` 键），却走了 skill 自带的通用 build/bootstrap | v15.34 起 finish.py 自动识别「反解工作区」，走 local build.py → gen_typ_back → verify |
+| 树图里某节点的标注（如 `dp=17`）挤在相邻节点下面、成了 `dp=1p=17` | SVG 文字 `x` 写错（应等于目标节点的 `cx`）；几何判据判不出「该属于哪个节点」 | 改 `text` 的 `x` 回节点中心；`fig_preview` 联系图仍要逐图看（C50，v15.34） |
 | `verify` 报「打印层未加载」以为出错了 | v8 默认就不加载 `print.css` | 不是错误；要打印时把 `print.css` 加回 `css` 并跑 `--pdf` |
 | 代码首行缩进丢失 | 行号与代码同节点，正则吃掉了空白 | 拆成 `.ln` / `.ct` 两个节点 |
 | A0932 代码变成 A0689 的 | 占位符前缀互相匹配 | key 按长度倒序替换 |

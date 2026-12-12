@@ -2776,6 +2776,68 @@ await Promise.all([...document.images].map(i => i.decode().catch(() => {})));
 包围盒看到的是一块；拿包围盒比，就会持续报警。
 
 
+### A20 图件深色代码块里，裸标识符「深底深字」（v15.34 新增）
+
+`figure.dv pre` 已经把整块代码的文字色设成 `--code-ink`（浅），但**后面又有一条**
+`figure.dv pre code{…color:var(--ink)}`（`--ink` 是正文**深色**文本色）。`<code>`
+里那些裸标识符（`dfs`、`u`、`dp`——没有被 `<span class="k">` 包起来的文本）就退回
+深色 → 深底深字，整段代码只剩关键字（`.k` 色）和注释（`.c` 色）看得见。
+
+算法六第 12 讲实测：`dfs-backtrack-merge` 图件里 `void dfs(int u,int f) {` 一句，
+只有 `void`/`int` 亮着，`dfs u f` 全黑。**5e 判据抓不到**（它只查
+`background:none`），**browser_check 对比度也抓不到**（它量的是 `pre` 自身的
+color，是浅的；字其实在 `code` 子元素里，computed color 是深的）。
+
+- **判据**：`verify.py` 5e-2 —— 有 `pre>code` 且存在
+  `figure.dv pre{background:var(--code-bg…)}`（深色 pre）时，任何
+  `figure.dv pre code{…color:var(--ink…)}` 都判红。
+- **修法**：把那条规则的 `color` 改成 `inherit`（让 `code` 继承 `pre` 的浅色；
+  浅色 `pre.code` 则继承它自己的 `#1f2327`，两边都对）。
+- **反向测试**：`regress.py` 的「图件代码块深色字」注入
+  `figure.dv pre code{color:var(--ink)}`，必须变红。
+
+
+### C50 「标签挂错节点」几何判据看不见：`dp=17` 印在别的节点底下（v15.34 新增）
+
+一个节点的 dp 标注在源码里写成 `text-anchor="start" x="224"`，而这个节点其实在
+`cx="350"`——于是两个标签都挤到相邻节点下面，视觉上成了「dp=1p=17」的乱码。
+`fig_preview` 的「文字不互相压住」**不响**（两个标签各在自己的包围盒里，只是
+**位置都错**），`browser_check` 的 SVG 越界也不响（都在框内）。
+
+- **为什么机器判不了**：判「这段文字该属于哪个节点」需要语义（知道它是 dp 还是
+  a、还是叶子标记），几何上只能量「离最近节点多远」——而 `a=-1` 这类合法标注
+  本来就离节点远，硬加会误报一片。
+- **处置**：`fig_preview` 联系图**逐图**看一遍仍是必要步骤（尤其例题的树图）；
+  发现标注错位就把 `text` 的 `x` 改回对应节点的 `cx`。
+- **教训**：这是「几何全绿 ≠ 图对」的又一例（C25 / C45 / C49 同族）。
+
+
+### D37 接手一讲：只剩一份成型 `*_.html`、`.build/` 丢了（v15.34 新增）
+
+周六 1720 算法六第 12 讲接手时，目录里只有 `算法六_12课堂笔记_.html`（注意末尾
+那个下划线，是上一次自动化的备份），`.build/`、`.recap/` 都没了。可同班第 10、
+11 讲都是「`算法六_NN课堂笔记.html` + `.build/`」——规范产物应当带工作区；而这份
+HTML 内容已到「讲透档」、`verify` 只差板书放大注入件一项。
+
+**做法：以成型 HTML 为内容真源，反解出 `.build`，再走一遍构建（不重算图/代码/SVG）。**
+1. 一刀切：`<style>` 内容 → `.build/style.css`；`<script>` 内容 → `.build/app.js`；
+   `<body>` 按 `<section class="part" id="partN">` 切成 template（首屏/目录/PART1）
+   + `part2/3/4` + footer。
+2. 写一个**极简本地 `build.py`**：拼 parts → 替换 `/*__CSS__*/`、`/*__JS__*/` →
+   在最后一个 `</body>` 前注入 `assets/zoom.html`。**parts 里已是渲染好的成品**，
+   重算图/代码/SVG 只会变样，别做。
+3. `build.json` 不带 `typ/svg/images` 键（这也是「反解工作区」的识别标志）；
+   `finish.py` 自 v15.34 起据此走 local build.py → `gen_typ_back` → `verify` → `typst`。
+
+**两个坑**：
+- **`<script>` 切片别把开标签长度算进去**：用
+  `html.index("<script>") + len("<script>")` 当正文末尾，会让 part4 尾部多出一个
+  `<script>`，footer 再加一个 → 变成 `<script><script>`，浏览器报
+  `Unexpected token '<'`。`browser_check` 的「无 JS 错误」那条会抓（说明它值钱）。
+- **`--out` 给 `.png` 文件路径**：`screen_preview.py` 原来一律当目录，会建出
+  `contact.png/contact.png`。v15.34 起识别 `.png` 后缀当文件。
+
+
 ## 验证清单（交付前逐条打勾）
 
 - [ ] typ 启用图 = 页面板书图，一张不差

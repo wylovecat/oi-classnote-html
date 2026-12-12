@@ -223,6 +223,19 @@ def build_cases(html, typ):
     if has_pre_code and no_reset != html:
         cases.append(('图件代码块 code 未还原', no_reset, None))
 
+    # 5b-2) 图件深色代码块的**字色**被深色文本色覆盖（v15.34 新增）。
+    #     5b 只测 background 被删；这一格单独测「有一条 figure.dv pre code
+    #     把 color 固定成 var(--ink)」——算法六第12讲实测：裸标识符深底深字、
+    #     整段读不出，而 verify/browser_check 全绿。前提同 5b：图件里真有
+    #     pre>code，且产物里存在一条 figure.dv pre 的 --code-bg（深色 pre）规则。
+    if has_pre_code and '</body>' in html and re.search(
+            r'figure\.dv\s+pre\s*\{[^}]*background\s*:\s*var\(\s*--code-bg', html):
+        colored = html.replace(
+            '</body>',
+            '<style>figure.dv pre code{color:var(--ink)}</style></body>', 1)
+        if colored != html:
+            cases.append(('图件代码块深色字', colored, None))
+
     # 5c) 变量引用链**成环**（v13 新增）：两条声明互相引用，谁都不是**字面**自引用。
     #     `--cyc-a:var(--cyc-b); --cyc-b:var(--cyc-a)`
     #     「无自引用」判据看不见它（各自的 value 里没有自己的名字），
