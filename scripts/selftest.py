@@ -1146,6 +1146,51 @@ def body_cases():
     return 1 if bad else 0
 
 
+def verdict_cases():
+    """`_with_real()` 的反向用例（v15.53）。
+
+    为什么值得单独立一条：成品审计的分档按「下一步动作」排（能不能重建 /
+    要不要先接手），分档一命中就把结论写死，`real`（不在 `OLD_BUILD_MARKS`
+    里的红判据）再没人看。实测算法四第 12 讲：结论「⚠ v14 旧布局」，
+    合计行「✗ 内容缺陷 0」，而它真正红的是「题名与 typ 一致」。
+    一个说「没有内容缺陷」的审计会被当成绿灯，比不报更糟。
+
+    三条都要有反向：该补的补进文字、已经露过面的不重复、
+    已经在 ✗ 档里的不重复计数。
+    """
+    f = _with_real
+    v_legacy = '⚠ v14 旧布局：板书图可放大（不能原地重建）'
+    v_shown = '⚠ v14 旧布局：题名与 typ 一致（不能原地重建）'
+    cases = [
+        ('旧布局：真缺陷补进结论',
+         f(v_legacy, 'legacy', ['题名与 typ 一致'], [])
+         == (v_legacy + '＋✗ 内容缺陷：题名与 typ 一致', True)),
+        ('旧布局：已露过面就不重复写',
+         f(v_shown, 'legacy', ['题名与 typ 一致'], []) == (v_shown, True)),
+        ('旧布局：只有旧构建标记 → 原样',
+         f(v_legacy, 'legacy', [], []) == (v_legacy, False)),
+        ('缺 .build：真缺陷也要计数',
+         f('~ 缺纪要，接不了手（没有 .build、.recap 空）', 'bootstrap',
+           ['题名与 typ 一致'], [])[1] is True),
+        ('先重建档：浏览器层真红也要计数',
+         f('~ 先重建再看：JS 报错', 'stale', [], ['JS 报错']) ==
+         ('~ 先重建再看：JS 报错', True)),
+        ('✗ 档：补文字但不重复计数',
+         f('✗ 浏览器层：JS 报错', 'broken', ['题名与 typ 一致'], ['JS 报错'])
+         == ('✗ 浏览器层：JS 报错＋还有红判据：题名与 typ 一致', False)),
+        ('被取代：一律不动',
+         f('· 已被同目录新产物取代', 'superseded', ['题名与 typ 一致'], [])
+         == ('· 已被同目录新产物取代', False)),
+        ('可交付：不动也不计数',
+         f('✓ 可交付', 'ok', [], []) == ('✓ 可交付', False)),
+    ]
+    bad = [n for n, ok in cases if not ok]
+    print('=== 审计分档用例（%d 条）===' % len(cases))
+    for n, ok in cases:
+        print('  %-34s %s' % (n, '✓' if ok else '✗'))
+    return 1 if bad else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -1200,6 +1245,37 @@ def verify_verdict(html_path, typ_path):
     stale = [n for n in names if any(m in n for m in OLD_BUILD_MARKS)]
     real = [n for n in names if n not in stale]
     return r.returncode, real, stale
+
+
+def _with_real(verdict, bname, real, b_real):
+    """把「非旧构建」的红判据补进结论，返回 (结论, 这份是否该算进 ✗)。
+
+    为什么必须有这一步：分档是按**下一步动作**排的（能不能重建 / 要不要先接手），
+    一命中就把结论写死，`real`（不在 `OLD_BUILD_MARKS` 里的红判据）再没人看。
+    实测算法四第 12 讲：v14 旧布局，结论写「⚠ v14 旧布局：板书图可放大」，
+    合计行照样报「✗ 内容缺陷 0」——而它真正红的是「题名与 typ 一致」，
+    这一条既不在旧构建清单里，也不会因为重建就消失（这份根本不能原地重建）。
+    一个说「没有内容缺陷」的审计比不报更糟：它会被当成绿灯。
+
+    三个例外不补：
+      · `superseded`（同目录已有新产物，旧那份不该细究）
+      · `notyp`（找不到 typ，压根没验过）
+      · `broken`（已经在 ✗ 档里，追加即可、不重复计数）
+    """
+    if bname in ('superseded', 'notyp'):
+        return verdict, False
+    names = real + b_real
+    if not names:
+        return verdict, False
+    # 结论里已经写过的（bootstrap / 先重建两档会把第一条红判据写进 why）不再重复，
+    # 只补没露面的那些；判据名可能被 [:44] / [:56] 截断，所以按前缀认。
+    fresh = [n for n in names if n[:12] not in verdict]
+    if fresh:
+        tail = '＋还有红判据：' if bname == 'broken' else '＋✗ 内容缺陷：'
+        verdict = verdict + tail + '；'.join(fresh)[:56]
+    # 第二个返回值是「这份要算进 ✗」，而不是「刚补了几个字」：
+    # 已经露过面的真缺陷同样要算，否则合计行又会说「内容缺陷 0」。
+    return verdict, bname != 'broken'
 
 
 def _sibling_typ(lesson_dir):
@@ -1354,6 +1430,8 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
 
     broken, stale_only, ok, notyp, superseded, legacy = [], [], [], [], [], []
     bootstrap_needed = []
+    # 分档把「非旧构建」的红判据藏起来的那些（见 `_with_real`）。
+    extra_real = []
     # 浏览器层只对「当班成品」跑：被取代的那两份跑它纯属浪费两分钟。
     br = {}
     if browser:
@@ -1373,9 +1451,9 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
         b_stale = [x for x in bfails if any(m in x for m in BROWSER_OLD_MARKS)]
         b_real = [x for x in bfails if x not in b_stale]
         if os.path.dirname(p) in newest and newest[os.path.dirname(p)] != p:
-            verdict, bucket = '· 已被同目录新产物取代', superseded
+            verdict, bucket, bname = '· 已被同目录新产物取代', superseded, 'superseded'
         elif typ is None:
-            verdict, bucket = '? 找不到同名 typ，没法验', notyp
+            verdict, bucket, bname = '? 找不到同名 typ，没法验', notyp, 'notyp'
         elif _build_state(os.path.dirname(p)) == 'none':
             # 只有成品 HTML、没有 .build：下一步不是「重建」，是「先接手」。
             # 把它报成「只差重建」会让人照着 iterate 跑，而 iterate 的第一步
@@ -1384,39 +1462,49 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
             # 所以这里再分一次，免得又给出一条跑不通的命令。
             why = '；'.join((real + stale + b_real)[:1])[:44]
             if _recap_ready(os.path.dirname(p)):
-                verdict, bucket = ('~ 先 bootstrap 接手（没有 .build）%s'
-                                   % ('：' + why if why else ''), bootstrap_needed)
+                verdict, bucket, bname = ('~ 先 bootstrap 接手（没有 .build）%s'
+                                          % ('：' + why if why else ''),
+                                          bootstrap_needed, 'bootstrap')
             else:
-                verdict, bucket = ('~ 缺纪要，接不了手（没有 .build、.recap 空）%s'
-                                   % ('：' + why if why else ''), bootstrap_needed)
+                verdict, bucket, bname = ('~ 缺纪要，接不了手（没有 .build、.recap 空）%s'
+                                          % ('：' + why if why else ''),
+                                          bootstrap_needed, 'bootstrap')
         elif _legacy_build(os.path.dirname(p)):
             # 旧形态别再往下判红/绿：这类讲次的下一步是「别原地重建」，
-            # 判据红在哪一层都改变不了这个结论。
+            # 判据红在哪一层都改变不了这个结论——但**红判据的名字仍要露出来**，
+            # 否则合计行会报「✗ 内容缺陷 0」而真缺陷就在结论里（见 `_with_real`）。
             why = '；'.join((real + stale + b_real)[:1])[:60]
-            verdict, bucket = ('⚠ v14 旧布局%s（不能原地重建）'
-                               % ('：' + why if why else ''), legacy)
+            verdict, bucket, bname = ('⚠ v14 旧布局%s（不能原地重建）'
+                                      % ('：' + why if why else ''), legacy, 'legacy')
         elif b_real and (stale or b_stale):
             # 静态本来就提示「旧构建」，浏览器层又红：先重建再看。
             # 实测依据：算法七第 11 讲的深色代码面板（pre 1.14）在副本里重生成
             # figure.css 后就转绿了——重建能修的东西不该被报成「改内容」。
             # 重建后仍红，下一轮审计自然会把它移进「内容缺陷」。
-            verdict, bucket = ('~ 先重建再看：%s' % '；'.join(b_real)[:56], stale_only)
+            verdict, bucket, bname = ('~ 先重建再看：%s' % '；'.join(b_real)[:56],
+                                      stale_only, 'stale')
         elif b_real:
-            verdict, bucket = '✗ 浏览器层：%s' % '；'.join(b_real)[:60], broken
+            verdict, bucket, bname = ('✗ 浏览器层：%s' % '；'.join(b_real)[:60],
+                                      broken, 'broken')
         elif real:
-            verdict, bucket = '✗ 内容缺陷：%s' % '；'.join(real)[:70], broken
+            verdict, bucket, bname = '✗ 内容缺陷：%s' % '；'.join(real)[:70], broken, 'broken'
         elif stale or b_stale:
             why = '；'.join(stale + b_stale)[:44]
-            verdict, bucket = '~ 旧构建（%s）' % why, stale_only
+            verdict, bucket, bname = '~ 旧构建（%s）' % why, stale_only, 'stale'
         else:
-            verdict, bucket = '✓ 可交付', ok
+            verdict, bucket, bname = '✓ 可交付', ok, 'ok'
+        verdict, hid = _with_real(verdict, bname, real, b_real)
+        if hid:
+            extra_real.append(rel)
         bucket.append(rel)
         print('  %s  %s' % (rel.ljust(50)[:50], verdict))
 
     print('\n  合计 %d 份：✓ %d ／ ~ 只差重建 %d ／ ✗ 内容缺陷 %d ／ '
-          '· 被取代 %d ／ ~ 先 bootstrap %d ／ ⚠ 旧布局 %d ／ ? 无 typ %d'
+          '· 被取代 %d ／ ~ 先 bootstrap %d ／ ⚠ 旧布局 %d ／ ? 无 typ %d%s'
           % (len(results), len(ok), len(stale_only), len(broken),
-             len(superseded), len(bootstrap_needed), len(legacy), len(notyp)))
+             len(superseded), len(bootstrap_needed), len(legacy), len(notyp),
+             '' if not extra_real
+             else '（其中 %d 份另有内容缺陷，见下）' % len(extra_real)))
     if broken:
         print('  ✗ 这些得改内容（重跑 build 不会自己好）：')
         for rel in broken:
@@ -1443,7 +1531,11 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
             print('     · %s' % rel)
         print('     真要重建：bootstrap --force --accept-legacy —— 旧 .build 整目录改名保留，'
               '但只存在于旧分段里的正文要自己搬')
-    return 1 if (broken or notyp or legacy or bootstrap_needed) else 0
+    if extra_real:
+        print('  ✗ 这几份另有内容缺陷（不在旧构建清单里，重建不保证消掉）：')
+        for rel in extra_real:
+            print('     · %s' % rel)
+    return 1 if (broken or notyp or legacy or bootstrap_needed or extra_real) else 0
 
 
 def main():
@@ -1506,7 +1598,8 @@ def main():
             return lint_rc
         if max(prefill_cases(), qtag_cases(), marks_cases(),
                build_state_cases(), carry_cases(), recap_cases(),
-               typ_cases(), esc_cases(), code_pick_cases(), balance_cases(), body_cases()):
+               typ_cases(), esc_cases(), code_pick_cases(), balance_cases(), body_cases(),
+               verdict_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 
