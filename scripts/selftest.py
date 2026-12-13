@@ -1092,6 +1092,60 @@ def balance_cases():
     return 1 if bad_cases else 0
 
 
+def body_cases():
+    """`extract_body.cards()/render()` 的反向用例（v15.52）。
+
+    这个工具的产物是**给人粘进 typ 的 Typst 源码**，所以错的代价很高：
+    粘错了要么编译失败（`unclosed delimiter`），要么把不该搬的东西搬回去
+    （易错点写进正文就会在页面上出现两次）。
+
+    四件事各有反向：该进 `思路分析` 的进得去、`===` 小节保留、
+    **不该搬的四类真的没进来**（题面卡 / 易错点 / 代码 / 板书图）、
+    转义与 `gen_typ_back` 同一个口径。
+    """
+    import extract_body
+
+    html = ('<section class="mod" id="a1000">'
+            '<div class="qhead"><span class="qid">A1000</span> 题名'
+            '<span class="qtag">模板题 · dp</span></div>'
+            '<p>题意段：状态照抄这句话。</p>'
+            '<div class="spec">任务不该出现</div>'
+            '<h4 class="sub">状态怎么来</h4>'
+            '<p>正文里有 <code>x_1</code> 与 <strong>重点</strong>，还有 1 &gt; 0。</p>'
+            '<div class="formula">f[u] = f[v] + 1</div>'
+            '<figure class="dv">演示文字</figure>'
+            '<p class="fig-note">图注文字</p>'
+            '<div class="callout warn"><span class="ico">易错点</span>'
+            '<span>易错内容不该出现</span></div>'
+            '<h4 class="sub">代码实现</h4>'
+            '<div class="code-wrap"><pre class="code"><code>int main(){}</code></pre></div>'
+            '<details class="board"><summary>课堂板书</summary></details>'
+            '</section>')
+
+    blocks = extract_body.cards(html)
+    md = extract_body.render(tempfile.gettempdir(), blocks, 'fixture.html')
+    prose = '\n'.join(t for _, pr, _ in blocks for _, t in pr)
+    cases = [
+        ('题号与题数', len(blocks) == 1 and blocks[0][0] == 'A1000'),
+        ('题意段落进 `=== 思路分析`', '=== 思路分析' in md and '题意段' in md),
+        ('自定义小节名保留', '=== 状态怎么来' in md),
+        ('行内代码用反引号', '`x_1`' in prose),
+        ('粗体转成 *…*', '*重点*' in prose),
+        ('公式行保留', 'f[u] = f[v] + 1' in prose),
+        ('题面卡没搬', '不该出现' not in prose),
+        ('易错点没搬（否则页面上写两遍）', '易错内容' not in prose),
+        ('代码没搬', 'int main' not in prose),
+        ('板书图没搬', '课堂板书' not in md),
+        ('图注列在「不用抄」里', '不用抄' in md and '图注文字' in md),
+        ('`>` 按 gen_typ_back 的口径转义', '\\>' in prose),
+    ]
+    bad = [n for n, ok in cases if not ok]
+    print('=== 手搬清单用例（%d 条）===' % len(cases))
+    for n, ok in cases:
+        print('  %-34s %s' % (n, '✓' if ok else '✗'))
+    return 1 if bad else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -1452,7 +1506,7 @@ def main():
             return lint_rc
         if max(prefill_cases(), qtag_cases(), marks_cases(),
                build_state_cases(), carry_cases(), recap_cases(),
-               typ_cases(), esc_cases(), code_pick_cases(), balance_cases()):
+               typ_cases(), esc_cases(), code_pick_cases(), balance_cases(), body_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 

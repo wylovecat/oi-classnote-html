@@ -68,6 +68,17 @@ python scripts/bootstrap.py --root . --recap "https://r.qq.com/wetype/voicerecor
 > 分段用的是旧键名（`IMG_A1487` / `SVG_BOARD`），当前工具链无法原地重建。
 > 默认直接拒、不写任何文件；确实要重建就加 `--accept-legacy`——旧 `.build`
 > 会整目录改名为 `.build.legacy-<时间戳>` 保留（不删），但只存在于旧分段里的正文要自己搬。
+>
+> 搬之前先让工具把「要搬什么」列出来（v15.52）：
+>
+> ```bash
+> python scripts/extract_body.py --root .                 # 打到屏幕
+> python scripts/extract_body.py --root . --out body.md   # 存成文件
+> ```
+>
+> 它按题输出**可直接粘进 typ** 的 Typst 片段（`=== 思路分析` + 各小节，转义与
+> `gen_typ_back` 同一套），并排除 typ 里已有的四类：题面卡 / 易错点 / AC 代码 / 板书图。
+> 演示图与图注不用抄——`--accept-legacy` 会把旧分段里的图件抽进 `.build/svg` 带走。
 
 **之后只有三步**：
 

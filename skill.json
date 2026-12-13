@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.51",
+  "version": "2.9.52",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -61,7 +61,9 @@
       "scripts/typst_html.py",
       "scripts/bootstrap.py",
       "scripts/gen_brief.py",
-      "scripts/place_figures.py"
+      "scripts/place_figures.py",
+      "scripts/extract_body.py",
+      "scripts/extract_overrides.py"
     ],
     "assets": [
       "assets/base.css",
@@ -90,6 +92,16 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.52",
+      "notes": [
+        "上一轮给算法六第 12 讲写的手搬清单是一次性脚本，换一讲就得重写；固化成 scripts/extract_body.py：按题导出可直接粘进 typ 的 Typst 片段（=== 思路分析 + 各小节），排除 typ 里已有的四类（题面卡 / 易错点 #warn / AC 代码 / 板书图），演示图与图注单独列为「不用抄」（--accept-legacy 会把旧分段里的图件抽走）",
+        "转义复用 gen_typ_back.to_typst()：HTML→Typst 只有这一份实现，口径走岔就会 unclosed delimiter；题名取自 _typfile.typ_of()",
+        "实证：在算法六第 12 讲上跑出 4 题 / 1841 字，与我手写的清单**逐块相同**（4/4）",
+        "反向用例 +12（自检现在 11 组 76 条）：该进的进（思路分析 / 自定义小节 / 行内代码 / 粗体 / 公式）、不该搬的四类各一条、图注标「不用抄」、> 与 gen_typ_back 同口径；把 SKIP_CLASS 缩成只排 qhead，「题面卡没搬」「易错点没搬」立刻红",
+        "README 的 v14 旧布局那段补了用法；skill.json 登记本脚本，并补上一直漏登记的 extract_overrides.py"
+      ]
+    },
     {
       "version": "2.9.51",
       "notes": [
