@@ -31,6 +31,7 @@ brief 里已经按题归好了（`gen_brief` 从纪要摘的段落）。敲的�
 import argparse
 import html as htmlmod
 import io
+import json
 import os
 import re
 import shutil
@@ -190,9 +191,27 @@ def main():
 
     root = os.path.abspath(a.root)
     bdir = os.path.join(root, a.build_dir)
-    typ_path = os.path.join(root, '课堂笔记.typ')
+    # typ 的名字不一定是 `课堂笔记.typ`：`.build/build.json` 的 `typ` 键才是权威
+    # （算法七第 10 讲的叫 `算法七_10笔记.typ`），没有配置才退回按名字找。
+    typ_name = None
+    cfg_p = os.path.join(bdir, 'build.json')
+    if os.path.exists(cfg_p):
+        try:
+            with io.open(cfg_p, encoding='utf-8') as f:
+                typ_name = json.load(f).get('typ')
+        except ValueError:
+            typ_name = None
+    if not typ_name:
+        typ_name = '课堂笔记.typ'
+        if not os.path.exists(os.path.join(root, typ_name)):
+            cand = sorted(n for n in os.listdir(root)
+                          if n.endswith('.typ') and '笔记' in n)
+            if cand:
+                typ_name = cand[0]
+    typ_path = os.path.join(root, typ_name)
     if not os.path.exists(typ_path):
-        sys.exit('找不到 课堂笔记.typ')
+        sys.exit('找不到 %s（.build/build.json 没有 typ，同目录也没有 *笔记*.typ）'
+                 % typ_path)
     typ, typ_crlf = _typfile.read_typ(typ_path)
     info = typ_skeleton.parse(typ)
     pre = typst_html.parse_lesson(typ)

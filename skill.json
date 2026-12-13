@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.45",
+  "version": "2.9.46",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -90,6 +90,18 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.46",
+      "notes": [
+        "最贵的一类静默错误：算法七第 10 讲的 纪要链接.txt 指向另一次录音（「从双指针到状态压缩」），照它 bootstrap 会做出「标题仍是第10讲 组合数学、正文混进状态压缩×5 / 双指针×7、而 verify 全部通过」的页面——verify 只校验结构，管不到图讲的是不是这门课",
+        "新增 bootstrap.recap_mismatch()：判据用题号交集（纪要提到的 A/B 题号与 typ 的题号），不用标题关键词——一讲的纪要标题常是主题短语，与 typ 标题字面不同，按关键词判会把好纪要判红，人就去加放行开关，检查等于废掉。任一侧没有题号时不下判断",
+        "零交集时拒绝并给两条路（换正确链接重抓 / --allow-mismatch 放行）。全量实测 F:\\workspace\\笔记 下所有「既有 typ 又有纪要」的讲次，0 例误报",
+        "新增 scripts/extract_overrides.py：从旧成品页面反向提取 qtag / part_sub / fig_note / sub / description 写进 .build/overrides.json（合并写入，已有键不动）。用与 build.apply_overrides() 同一套正则，正反两向必须一致。算法七第 10 讲副本实测：提取 qtag 4 / part_sub 9 / fig_note 11 + sub + description，重建后 5 处 TODO 标签全部被真实文案替掉",
+        "bootstrap 最后一个步骤 typ-draft（gen_typ_draft.py）也把 typ 名写死成 课堂笔记.typ，接手改名讲次时会以 exit 1 结束；一并改成 build.json 的 typ → 课堂笔记.typ → *笔记*.typ",
+        "反向测试 +5（累计 37 条）：recap_cases 验「题号有重合放行 / 零交集判错 / 纪要不是题号形式不判 / typ 没题号不判 / 小写题号也认」",
+        "两份旧形态的结论更新：算法七第 10 讲卡在录音链接指错（要么重抓对的，要么保留现有页面）；算法六第 12 讲纪要没问题，卡在旧分段里那 2600 字正文没有工具能搬（gen_typ_body 认不出 v14 的老排法）"
+      ]
+    },
     {
       "version": "2.9.45",
       "notes": [

@@ -840,6 +840,36 @@ def carry_cases():
     return 1 if bad else 0
 
 
+def recap_cases():
+    """`bootstrap.recap_mismatch()` 的反向用例（v15.46）。
+
+    这条判的是「这份纪要是不是这一讲的」。两个方向都会错：
+      · 漏判 → 页面标题对、内容张冠李戴，而 verify 全绿（算法七第 10 讲实测）；
+      · 误判 → 好纪要被判红，接手动不动就被拦住，人就会去加 --allow-mismatch，
+              这条检查等于废掉。
+    所以「重合要放行」「零交集要拦」「任一侧没题号就不判」三条都得验。
+    """
+    import bootstrap as bs
+    typ = 'A0802 A1234 A1666 A2006 A2031 A2032'
+    cases = [
+        ('题号有重合 → 放行',
+         not bs.recap_mismatch(typ, '讲评 A1234 与 A2006 的做法')[0]),
+        ('零交集 → 判错',
+         bs.recap_mismatch(typ, '这次讲 A0604 和 A1122')[0]),
+        ('纪要不是题号形式 → 不判',
+         not bs.recap_mismatch(typ, '这次只讲思路，没提题号')[0]),
+        ('typ 没题号 → 不判',
+         not bs.recap_mismatch('第10讲 组合数学', 'A0604 A1122')[0]),
+        ('小写题号也认',
+         not bs.recap_mismatch(typ, '讲评 a1666')[0]),
+    ]
+    bad = [n for n, ok in cases if not ok]
+    print('=== 纪要主题核对用例（%d 条）===' % len(cases))
+    for n, ok in cases:
+        print('  %-30s %s' % (n, '✓' if ok else '✗'))
+    return 1 if bad else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -1189,7 +1219,7 @@ def main():
             print('✗ 子进程编码判据未通过（先修 scripts/ 里的调用，再看下面的反向测试）')
             return lint_rc
         if max(prefill_cases(), qtag_cases(), marks_cases(),
-               build_state_cases(), carry_cases()):
+               build_state_cases(), carry_cases(), recap_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 

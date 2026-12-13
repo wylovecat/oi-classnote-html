@@ -34,6 +34,36 @@ import subprocess
 import sys
 import time
 
+def _qids(text):
+    """文本里出现的洛谷题号（A1234 / B2001 这种）。"""
+    return {m.upper() for m in re.findall(r'\b([AB]\d{4})\b', text or '')}
+
+
+def recap_mismatch(typ_text, recap_text):
+    """这份纪要讲的**不是**这一讲吗？→ (判断为错配, 说明)。
+
+    为什么要判（v15.46 实测）：算法七第 10 讲 `纪要链接.txt` 里那条分享链接
+    指向的是**另一次录音**（「从双指针到状态压缩」），而这一讲的 typ 是
+    「第10讲 组合数学」。照它 `--recap <链接>` 跑完，产物标题仍是组合数学、
+    正文里却混进 `状态压缩` ×5 / `双指针` ×7，而 verify **全部通过**——
+    它只校验结构（题卡数、图件数、id 唯一），管不到「图讲的是不是这门课」。
+    这正是 pitfalls 里最贵的一类：页面看起来完美，讲的是别的内容。
+
+    判据用**题号交集**而不是标题关键词：一讲的纪要标题常常是主题短语
+    （「树形 DP：在树上做动态规划」），与 typ 标题（「第12讲 树形DP」）字面并不相同，
+    按关键词判会把好纪要判红。题号是硬编号：纪要提到哪几道题，typ 里就该有哪几道。
+    任一侧没有题号时**不下判断**（一次不能判的检查，比一次误报便宜）。
+    """
+    t, r = _qids(typ_text), _qids(recap_text)
+    if not t or not r:
+        return False, '（任一侧没有题号，跳过主题核对）'
+    common = t & r
+    if common:
+        return False, '（纪要题号 %d 个，与 typ 重合：%s）' % (len(r), '、'.join(sorted(common)[:4]))
+    return True, ('纪要里的题号 %s 与 typ 的 %s **一个都不重合**'
+                  % ('、'.join(sorted(r)[:5]), '、'.join(sorted(t)[:5])))
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -135,6 +165,8 @@ def main():
     ap.add_argument('--root', default='.')
     ap.add_argument('--build-dir', default='.build')
     ap.add_argument('--recap', default=None, help='r.qq.com 分享链接（可选）')
+    ap.add_argument('--allow-mismatch', action='store_true',
+                    help='纪要题号与 typ 零重合时仍然继续（默认拒绝：可能抓的是别一讲的录音）')
     ap.add_argument('--force', action='store_true', help='覆盖已存在的分段文件')
     ap.add_argument('--force-hand', action='store_true',
                     help='连手写正文也覆盖（默认拒绝：先看 scaffold 的提示）')
@@ -214,6 +246,19 @@ def main():
               % (len(recaps), os.path.basename(recap)))
         print('    其余：%s —— 不是这一讲的请删掉或移走'
               % '、'.join(os.path.basename(p) for p in recaps[:-1]))
+
+    # 1b) 主题核对：这份纪要是不是这一讲的（v15.46）
+    bad, why = recap_mismatch(
+        io.open(_typ_of(root), encoding='utf-8', errors='replace').read(),
+        io.open(recap, encoding='utf-8', errors='replace').read())
+    print('  主题核对：%s' % why)
+    if bad and not a.allow_mismatch:
+        sys.exit(
+            '这份纪要讲的**不是这一讲**：%s\n'
+            '  链接/文件很可能还停在另一次录音上（`纪要链接.txt` 是手抄的，容易串）。\n'
+            '  ① 换成这一讲的链接重抓：qq_recap.py <正确链接> -o .recap/\n'
+            '  ② 确认就是这一讲（只是题号出题方式不同）：加 --allow-mismatch'
+            % why)
 
     # 2) 图件
     run('figures', [os.path.join(HERE, 'extract_figures.py'), recap,
