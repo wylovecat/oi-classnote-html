@@ -1415,6 +1415,13 @@ def patch_cases():
         ('说明里写清样式块份数（注入后 3 → 1）', any('3 → 1' in n for n in notes)),
         ('只一份样式的页面注完仍是一份（微信只认一份）',
          just_zoom.count('<style') == 1),
+        # 默认写出的名字：`verify` 那条红给的命令不带 -o，人照着敲就是这个默认。
+        ('默认名是 _分发（只转分发版）',
+         sn.out_name('/x/课堂笔记.html') == '/x/课堂笔记_分发.html'),
+        ('--zoom 时默认名是 _修好（不叫分发版）',
+         sn.out_name('/x/课堂笔记.html', zoom=True) == '/x/课堂笔记_修好.html'),
+        ('--in-place 才写回原件', sn.out_name('/x/a.html', in_place=True) == '/x/a.html'),
+        ('给了 --out 就用它', sn.out_name('/x/a.html', out='/y/b.html', zoom=True) == '/y/b.html'),
     ]
     bad = [n for n, okk in cases if not okk]
     print('=== 就地修补用例（%d 条）===' % len(cases))

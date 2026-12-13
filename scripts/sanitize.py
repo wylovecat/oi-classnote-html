@@ -134,6 +134,22 @@ def fix(html, do_zoom=False):
     return html, notes
 
 
+def out_name(src, out=None, in_place=False, zoom=False):
+    """写到哪儿。默认名按用途分：只转分发版叫 `_分发`，补查看器叫 `_修好`。
+
+    为什么分开：`verify` 那条红给的命令是 `sanitize.py "<页面>" --zoom`，
+    人照着敲就不会带 `-o`。默认名要是还叫 `_分发.html`，讲次目录里会多出一份
+    名字与用途对不上的文件（而且「分发版」是发给微信的那份，不是修好的那份）。
+    两条路都**只新建、不覆盖**：覆盖得显式 `--in-place`，且先留时间戳备份。
+    """
+    if in_place:
+        return src
+    if out:
+        return out
+    stem, ext = os.path.splitext(src)
+    return stem + ('_修好' if zoom else '_分发') + (ext or '.html')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('html')
@@ -182,8 +198,7 @@ def main():
         print('  · ' + n)
     print('  内容指纹不变：%s' % before)
 
-    stem, ext = os.path.splitext(src)
-    out = a.out or (src if a.in_place else stem + '_分发' + (ext or '.html'))
+    out = out_name(src, a.out, a.in_place, a.zoom)
     if a.in_place:
         # 带时间戳：反复就地修时不能把**唯一**那份原始备份覆盖掉。
         bak = src + '.bak-' + time.strftime(BAK_FMT)
