@@ -1124,6 +1124,34 @@ def balance_cases():
     return 1 if bad_cases else 0
 
 
+def title_cases():
+    """`verify.title_ok()` 的反向用例（v15.55）。
+
+    这条判据原本按字面等号比，于是把教师**故意**写的「题名 · 一句话题意」
+    判成错：实测算法四第 12 讲的 `.build/part3b.html` 里三张卡手写成
+    `<h3 class="qtitle">ST表1 · 区间最大值</h3>`，同一份里还有「快速幂 | 取余运算」。
+    放宽成「相等，或以 typ 题名开头 + 分隔符」之后，**截断与换题照旧红**——
+    那才是这条判据原本要抓的东西（「集合 Subset Sums」写成「集合」）。
+    """
+    import verify as vf
+
+    cases = [
+        ('逐字相同', vf.title_ok('ST表1', 'ST表1')),
+        ('后面接一句话题意 → 算过', vf.title_ok('ST表1 · 区间最大值', 'ST表1')),
+        ('竖线分隔也算', vf.title_ok('快速幂 | 取余运算', '快速幂')),
+        ('截断（要抓的就是它）→ 红', not vf.title_ok('集合', '集合 Subset Sums')),
+        ('换了一道题 → 红', not vf.title_ok('忠诚 · 区间最小值', 'ST表1')),
+        ('只多空格 → 算过', vf.title_ok('  ST表1  ', 'ST表1')),
+        ('不是分隔符的粘连 → 红', not vf.title_ok('ST表10', 'ST表1')),
+        ('页面没有题名 → 红', not vf.title_ok('', 'ST表1')),
+    ]
+    bad = [n for n, ok in cases if not ok]
+    print('=== 题名容忍度用例（%d 条）===' % len(cases))
+    for n, ok in cases:
+        print('  %-34s %s' % (n, '✓' if ok else '✗'))
+    return 1 if bad else 0
+
+
 def body_cases():
     """`extract_body.cards()/render()` 的反向用例（v15.52）。
 
@@ -1684,7 +1712,7 @@ def main():
         if max(prefill_cases(), qtag_cases(), marks_cases(),
                build_state_cases(), carry_cases(), recap_cases(),
                typ_cases(), esc_cases(), code_pick_cases(), balance_cases(), body_cases(),
-               verdict_cases(), pair_cases()):
+               verdict_cases(), pair_cases(), title_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 

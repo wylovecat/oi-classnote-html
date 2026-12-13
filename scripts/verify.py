@@ -96,6 +96,31 @@ def ac_code(card, src):
     return best, any(t.rstrip() == src.rstrip() for t in cands)
 
 
+_TITLE_SEP = ('·', '•', '|', '—', '–', '-', '：', ':', '（', '(')
+
+
+def title_ok(got, name):
+    """页面上的题名能不能算「与 typ 一致」。
+
+    这条判据的原始目标是**手抄走样**：`集合 Subset Sums` 写成 `集合`、
+    或者把上一讲的标题顺手贴过来。但教师的写法里还有第三种情况——
+    题名后面接一句话题意，例如「ST表1 · 区间最大值」。它不是错，是给学生
+    的提示：实测算法四第 12 讲的 `.build/part3b.html` 里，三张卡就是
+    `<h3 class="qtitle">ST表1 · 区间最大值</h3>` 这么手写的（同一份里还有
+    「快速幂 | 取余运算」）。按字面等号判，这三张卡永远红，而页面没有错。
+
+    所以规则改成：**逐字相同**，或 **以 typ 的题名开头、紧跟一个分隔符**。
+    截断（页面比 typ 短）与换题（开头就对不上）照旧红——那才是要抓的东西。
+    """
+    got, name = got.strip(), name.strip()
+    if got == name:
+        return True
+    if not name or not got.startswith(name):
+        return False
+    rest = got[len(name):].lstrip()
+    return bool(rest) and rest[0] in _TITLE_SEP
+
+
 def unbalanced_tags(s):
     """标签配平问题 → ['section 提前闭合@1261', …]，行号是**原文件**行号。
 
@@ -194,11 +219,12 @@ def main():
 
     # 题名也要对得上：手抄题名最容易把「集合 Subset Sums」写成「集合」，
     # 或者把上一讲的标题顺手贴过来，而题号是对的。
+    # 题名后面接一句话题意（「ST表1 · 区间最大值」）算过——见 `title_ok`。
     bad_names = []
     for q, name, _ in info['questions']:
         card = soup.select_one('#' + q.lower())
         got = card.select_one('.qtitle').get_text(strip=True) if card and card.select_one('.qtitle') else ''
-        if name and got != name:
+        if name and not title_ok(got, name):
             bad_names.append('%s: %r ≠ %r' % (q, got, name))
     need(not bad_names, '题名与 typ 一致')
     for b in bad_names:
