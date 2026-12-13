@@ -18,6 +18,7 @@ v8 的差别：交付物是 HTML，**打印层可能根本不存在**。以前�
   [WARN] 建议修，不阻塞
 """
 import argparse
+import os
 import re
 import sys
 
@@ -26,6 +27,11 @@ from bs4 import BeautifulSoup, Comment
 sys.path.insert(0, __file__.rsplit('\\', 1)[0].rsplit('/', 1)[0])
 import typ_skeleton  # noqa: E402
 import jsrefs  # noqa: E402
+
+try:                                   # 「.build 是哪种形态」只认这一份实现（v15.59）
+    import _buildstate
+except ImportError:                    # 单独拷走 verify.py 时退化为「认不出来」那档
+    _buildstate = None
 
 try:                                   # Windows 控制台默认 GBK：print("✓") 会把整条判据带崩
     import _console; _console.utf8()    # noqa: E402 —— 见 _console.py 的说明
@@ -97,6 +103,16 @@ def ac_code(card, src):
 
 
 _ZOOM_MARK = "querySelectorAll('img.board-img')"
+_SCRIPT_RE = re.compile(r'<script[^>]*>(.*?)</script>', re.S)
+
+
+def scripts_of(page):
+    """页面里所有 `<script>` 的文本拼在一起。
+
+    不引 bs4：`verify` 的 main 已经有 soup 了，但 `patch_page.py` 只要数份数，
+    为它再解析一遍 DOM 不值得。两处共用这一个函数，注入件的特征串只写一次。
+    """
+    return '\n'.join(_SCRIPT_RE.findall(page))
 
 
 def viewer_copies(scripts_text):
@@ -116,6 +132,29 @@ def viewer_problem(n):
     没有任何用例会变红（v15.55 踩过一次）。决定「红不红」的那一行必须是可调用的。
     """
     return '' if n <= 1 else '脚本里注入了 %d 份（叠在一起会互相挡住，双击不缩放）' % n
+
+
+def zoom_fix_hint(state):
+    """「缺查看器」这条红该给什么修法——按这讲的 `.build` 形态分。
+
+    为什么不能一句话到底：原来一律写「重新 build 即可」，而实测三讲里两讲是
+    v14 旧布局（`build.py` 在 `cfg['typ']` 上 `KeyError`），一讲根本没有 `.build`。
+    **给不出能跑的动作，等于没给**。
+
+    为什么写得这么短：这条判据进的是审计/扫描的一句话总结，那边按 60 字截断，
+    写全命令会被切成半句。完整用法（`--out 修好.html`、改完跑 verify +
+    browser_check）在审计的下一步动作与 `references/pitfalls.md` 里给。
+    """
+    if state == 'ok':
+        return 'scripts/sanitize.py --zoom 就地注，或重跑 build'
+    if state == 'legacy':
+        return 'scripts/sanitize.py --zoom 就地注（v14 旧布局不能重建）'
+    if state == 'none':
+        return 'scripts/sanitize.py --zoom 就地注（这讲没有 .build）'
+    # 认不出来（单独拷走的脚本、`.build` 读不了）时给最保守的那条：
+    # 就地注一只查看器不需要任何 .build，一定跑得通；也别谎称知道形态。
+    return 'scripts/sanitize.py --zoom 就地注（不用 .build）'
+
 
 
 _TITLE_SEP = ('·', '•', '|', '—', '–', '-', '：', ':', '（', '(')
@@ -555,9 +594,13 @@ def main():
         # 只能查「样式里定义了 .bz-view」+「脚本里绑了 img.board-img」这一对。
         scripts = ''.join(s.get_text() for s in soup.find_all('script'))
         zoom = ('.bz-view' in all_css and 'img.board-img' in scripts)
+        # 修法要按这讲的 `.build` 形态给（v15.59）：「重新 build 即可」对旧布局
+        # 与没有 .build 的讲次都是跑不通的命令，而这三讲里有两种正好属于后者。
+        _state = (_buildstate.build_state(os.path.dirname(os.path.abspath(a.html)))
+                  if _buildstate else 'unknown')
         need(zoom, '板书图可放大（注入件在）' +
-             ('' if zoom else ' → 缺 .bz 查看器：build.py 没注入 assets/zoom.html，'
-                              '重新 build 即可'))
+             ('' if zoom else ' → 缺查看器：' + zoom_fix_hint(_state)))
+
         # 查看器只该有一份（v15.58）。往一份**已经有查看器**的页面里再注一次，
         # `bz-view` 从一份变两份：`verify` 这一组照样全绿（样式和绑定都还在），
         # 而真实用户点上去是不动的——事件落在先被 `querySelector` 命中的那份上，

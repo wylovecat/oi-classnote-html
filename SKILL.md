@@ -2095,7 +2095,7 @@ for ch in pdf.pages[0].chars:
 - `scripts/jsrefs.py` — **「脚本引用了哪些 DOM id」的唯一实现**（`verify.py` 与 `extract_figures.py` 共用，别再各写一份）
 - `scripts/extract_figures.py` — 纪要 figure → `.build/svg/`，补 id、**修 viewBox**、去重复角标、对账
 - `scripts/build.py` — 模板 + 分段 → 自包含 HTML（漏图即报错）；落盘前合并样式、去注释（v15.37 微信预览兼容），并用 `node --check` 校验页面脚本语法
-- `scripts/sanitize.py` — **把已发出去的历史产物**转成微信分发版（v15.38）：合并多份 `<style>`、去 CSS/HTML 注释；`--check` 只报告，`--in-place` 原地换（先备份）
+- `scripts/sanitize.py` — **把已发出去的历史产物**修好（v15.38 / v15.59）：`--zoom` 缺板书查看器时注一份（已有一份就跳过；注完顺带合并样式块，免得又变两份 `<style>`），并合并多份 `<style>`、去 CSS/HTML 注释；写文件前比一次内容指纹，变了就拒绝写出；`--check` 只报告，`--in-place` 原地换（先备份 `.bak-时间戳`）
 - `scripts/cpp_highlight.py` — C++ 着色，复刻 typst 配色
 - `scripts/iterate.py` — **一条命令走完 build→verify→browser→联系图**；v12 起每步在本进程 `runpy` 里跑（省 Windows 0.7 s/次的进程创建），`--fast` 约 **1 秒**、默认全跑约 **6.4 秒**、`--pdf` 约 **11 秒**（PDF 与浏览器层并行）；`--no-inproc` 退回旧行为
 - `scripts/regress.py` — **反向测试矩阵**：把产物故意改坏 9 次，确认 `verify.py` 真的会红（含「变量成环」独测格与「好文件必须判绿」）

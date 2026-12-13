@@ -77,6 +77,7 @@ sys.path.insert(0, HERE)
 import typ_skeleton  # noqa: E402
 import typst_html    # noqa: E402 —— --scan 要看预填覆盖
 import _typfile      # noqa: E402 —— 「这一讲的 typ 叫什么」只认这一份实现
+import _buildstate   # noqa: E402 —— 「.build 是哪种形态」只认这一份实现（v15.59）
 
 try:                                   # Windows 控制台默认 GBK：print("✓") 会把整条判据带崩
     import _console; _console.utf8()    # noqa: E402 —— 见 _console.py 的说明
@@ -1338,6 +1339,90 @@ def zoom_cases():
     return 1 if bad else 0
 
 
+def remedy_cases():
+    """`verify.zoom_fix_hint()` 的反向用例（v15.59）。
+
+    为什么要单测这句文案：它给的是「下一步动作」。实测三讲里两讲是 v14 旧布局
+    （`build.py` 在 `cfg['typ']` 上 `KeyError`）、一讲根本没有 `.build`，
+    而原来一律写「重新 build 即可」——**三条都跑不通**。
+    """
+    import verify as vf
+
+    ok = vf.zoom_fix_hint('ok')
+    legacy = vf.zoom_fix_hint('legacy')
+    none = vf.zoom_fix_hint('none')
+    unknown = vf.zoom_fix_hint('unknown')
+    cases = [
+        ('四种形态文案互不相同', len({ok, legacy, none, unknown}) == 4),
+        ('每种都给得出同一条可跑命令',
+         all('sanitize.py' in t and '--zoom' in t
+             for t in (ok, legacy, none, unknown))),
+        ('只有能原地重建的那档说「重跑 build」',
+         '重跑 build' in ok and '重跑 build' not in legacy
+         and '重跑 build' not in none and '重跑 build' not in unknown),
+        ('旧布局要写明不能重建', '不能重建' in legacy),
+        ('没有 .build 要写明', '没有 .build' in none),
+        # 认不出来就别谎称知道形态：既不提「没有 .build」，也不提「不能重建」。
+        ('认不出来时不谎称知道形态',
+         '没有 .build' not in unknown and '不能重建' not in unknown),
+        # 这条判据会进审计那一行（宽度见 `_why`）：太长就只剩半句。
+        ('够短，能在那行里整句显示', max(len(t) for t in (ok, legacy, none, unknown)) <= 46),
+    ]
+    bad = [n for n, okk in cases if not okk]
+    print('=== 缺查看器的修法文案（%d 条）===' % len(cases))
+    for n, okk in cases:
+        print('  %-34s %s' % (n, '✓' if okk else '✗'))
+    return 1 if bad else 0
+
+
+def patch_cases():
+    """`sanitize.py` 的两处结构修补（v15.59）。
+
+    这个脚本本来只做「合并样式块」；`--zoom` 是这一轮加的，理由是 `verify` 那条
+    红原来指向「重新 build 即可」，而三讲里没有一讲跑得通。用例照这条写：
+    合样式、注查看器、**内容指纹不变**、已有查看器不叠、没有 `</body>` 不许乱写。
+    """
+    import sanitize as sn
+    import verify as vf
+
+    two = ('<html><head><style>a{color:red}</style>'
+           '<style>b{color:blue}</style></head>'
+           '<body><h3 class="qtitle">甲乙丙</h3>'
+           '<img class="board-img" src="x.png"></body></html>')
+    one, notes = sn.fix(two, do_zoom=True)
+    again, notes2 = sn.fix(one, do_zoom=True)
+    # 只有一份样式的页面：注入的查看器自己带一个 <style>，所以「按需合并」必须
+    # 在注入**之后**再判断，否则成品会留下两份样式块——微信预览会整段丢样式。
+    single = ('<html><head><style>a{color:red}</style></head>'
+              '<body><img class="board-img" src="x.png"></body></html>')
+    just_zoom, _ = sn.fix(single, do_zoom=True)
+    try:
+        sn.inject_zoom('<html><body>没有收尾标记')
+        broke = ''
+    except SystemExit as e:
+        broke = str(e)
+    cases = [
+        ('两份样式合成一份', one.count('<style') == 1),
+        ('缺查看器时注入一份', vf.viewer_copies(vf.scripts_of(one)) == 1),
+        ('内容指纹不变（卡数/板书图/字数）',
+         sn.fingerprint(one) == sn.fingerprint(two)),
+        ('指纹里的卡数真数得出来', sn.fingerprint(two)['cards'] == 1),
+        ('指纹抓得到真改正文',
+         sn.fingerprint(two.replace('甲乙丙', '甲乙丁')) != sn.fingerprint(two)),
+        ('已有查看器就不再叠', vf.viewer_copies(vf.scripts_of(again)) == 1),
+        ('跳过要说明白，不是悄悄不动', '跳过' in ''.join(notes2)),
+        ('没有 </body> 就报错', bool(broke)),
+        ('说明里写清样式块份数（注入后 3 → 1）', any('3 → 1' in n for n in notes)),
+        ('只一份样式的页面注完仍是一份（微信只认一份）',
+         just_zoom.count('<style') == 1),
+    ]
+    bad = [n for n, okk in cases if not okk]
+    print('=== 就地修补用例（%d 条）===' % len(cases))
+    for n, okk in cases:
+        print('  %-34s %s' % (n, '✓' if okk else '✗'))
+    return 1 if bad else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -1394,7 +1479,7 @@ def verify_verdict(html_path, typ_path):
     return r.returncode, real, stale
 
 
-def _why(names, width=60, most=2):
+def _why(names, width=76, most=2):
     """把红判据名压成审计结论里的一句：**最多两条**，超了写明还有几条。
 
     为什么不是一条（v15.56）：每行只显示第一条红，人会拿它当整页结论。
@@ -1409,7 +1494,11 @@ def _why(names, width=60, most=2):
     s = '；'.join(names[:most])
     if len(names) > most:
         s += ' 等 %d 条' % len(names)
-    return s[:width]
+    if len(s) > width:
+        # 硬切会把句子切断，读者看不出被切过（v15.59 实测：一行里读到
+        # 「…改完」就断了，还以为是原文）。留个省略号至少说明「后面还有」。
+        s = s[:width - 1] + '…'
+    return s
 
 
 def _with_real(verdict, bname, real, b_real):
@@ -1458,30 +1547,11 @@ def _sibling_typ(lesson_dir):
 def _build_state(lesson_dir):
     """这讲的 `.build` 属于哪种形态：'ok' / 'legacy' / 'none'。
 
-    为什么要分三种而不是两种：审计给出的「下一步动作」全靠它。
-    'ok' 可以原地重跑 build；'legacy' 不能（键名对不上）；'none' 得先 bootstrap
-    接手。分错一档，使用者就会照着一个跑不通的命令行去试。
-
-    为什么判据是「build.json 里有没有 typ」而不是「有没有 build.json」：
-    v15.42 初版只认「没有 build.json」，于是漏了第二类——算法六第 12 讲的
-    `.build` 里 build.json 在，但只有 css/js/out/parts/zoom 五个键、没有 `typ`
-    （当年那份配置只描述怎么拼装，不记 typ 源），旁边还躺着它自己那份
-    build.py 与 part2.html。这类讲次照样进「只差重建」档，照着一跑就在
-    `build.py` 的 `cfg['typ']` 上 `KeyError` 崩掉。build.json 有没有 `typ`，
-    才是「这份配置是不是现在这套工具写的」的可判定特征。
+    v15.59 起实现搬到 `_buildstate.build_state()`：`verify` 也要用它（缺查看器
+    那条红得按形态给出「能不能重跑 build」），两处各写一份迟早会打架。
+    这里只留一个别名，二十几处调用点不动。
     """
-    b = os.path.join(lesson_dir, '.build')
-    if not os.path.isdir(b):
-        return 'none'
-    p = os.path.join(b, 'build.json')
-    if not os.path.exists(p):
-        return 'legacy'
-    try:
-        with io.open(p, encoding='utf-8') as f:
-            cfg = json.load(f)
-    except (OSError, ValueError):
-        return 'legacy'
-    return 'ok' if isinstance(cfg, dict) and cfg.get('typ') else 'legacy'
+    return _buildstate.build_state(lesson_dir)
 
 
 def _legacy_build(lesson_dir):
@@ -1642,9 +1712,12 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
             # 旧形态别再往下判红/绿：这类讲次的下一步是「别原地重建」，
             # 判据红在哪一层都改变不了这个结论——但**红判据的名字仍要露出来**，
             # 否则合计行会报「✗ 内容缺陷 0」而真缺陷就在结论里（见 `_with_real`）。
-            why = _why(real + stale + b_real, width=60)
-            verdict, bucket, bname = ('⚠ v14 旧布局%s（不能原地重建）'
-                                      % ('：' + why if why else ''), legacy, 'legacy')
+            why = _why(real + stale + b_real, width=76)
+            # 修法文案自己写了「不能重建」时不再补尾注：否则一行里出现两次，
+            # 还把本来就紧的宽度又吃掉十几个字（v15.59 实测被切成「（v14 旧布局不…」）。
+            tail = '' if (why and '不能重建' in why) else '（不能原地重建）'
+            verdict, bucket, bname = ('⚠ v14 旧布局%s%s'
+                                      % ('：' + why if why else '', tail), legacy, 'legacy')
         elif b_real and (stale or b_stale):
             # 静态本来就提示「旧构建」，浏览器层又红：先重建再看。
             # 实测依据：算法七第 11 讲的深色代码面板（pre 1.14）在副本里重生成
@@ -1688,16 +1761,28 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
                   1 for v in br.values() if v[0] == 0)))
     if bootstrap_needed:
         print('  ~ 这些只有成品、没有 .build，得先接手（不是「重跑 build」）：')
+        # 按「有没有纪要」分流点名（v15.59）：.recap 空的一讲（算法七 10 就是）
+        # 看「有 .recap 纪要的：bootstrap…」那条只会白试一次，bootstrap 没有纪要
+        # 可读，接不了手。两段都适用的时候才两段都打印——但各自点出是哪几份。
+        with_recap, no_recap = [], []
+        for rel in bootstrap_needed:
+            d = os.path.join(root, os.path.dirname(rel.replace('/', os.sep)))
+            r = os.path.join(d, '.recap')
+            has = os.path.isdir(r) and bool(os.listdir(r))
+            (with_recap if has else no_recap).append(rel)
         for rel in bootstrap_needed:
             print('     · %s' % rel)
-        print('     有 .recap 纪要的：bootstrap.py --root <讲次目录>（从现有成品与 typ'
-              '反推分段，跑完再 build）；')
-        print('     .recap 空的：先 qq_recap.py 抓纪要，或直接手改现有页面——'
-              'bootstrap 没有纪要可读，接不了手')
-        print('     只是「样式块 / 查看器」这类结构问题：不接手也能就地修——'
-              '样式块多一份用 build.wechat_safe()，缺查看器注 assets/zoom.html'
-              '（先数一眼页面里 bz-view，已有就别叠）；'
-              '两组都跑 verify + browser_check 验收')
+        if with_recap:
+            print('     有 .recap 纪要的（%d 份）：bootstrap.py --root <讲次目录>'
+                  '（从现有成品与 typ 反推分段，跑完再 build）'
+                  % len(with_recap))
+        if no_recap:
+            print('     .recap 空的（%d 份）：先 qq_recap.py 抓纪要，或直接手改现有页面——'
+                  'bootstrap 没有纪要可读，接不了手' % len(no_recap))
+        print('     只是「样式块 / 查看器」这类结构问题：不接手也能就地修，一条命令——')
+        print('     python scripts/sanitize.py "<这份成品>" --zoom --out 修好.html')
+        print('     （它自己数查看器份数，已有一份就不再叠；内容指纹变了会拒绝写出；'
+              '改完跑 verify + browser_check 验收）')
     if legacy:
         print('  ⚠ 这些是 v14 之前的布局，**不能原地重建**（分段键名与新配置对不上）：')
         for rel in legacy:
@@ -1705,8 +1790,9 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
         print('     真要重建：bootstrap --force --accept-legacy —— 旧 .build 整目录改名保留，'
               '但只存在于旧分段里的正文要自己搬')
         print('     先别急着重造：结构类的红（样式块多一份 / 缺查看器）就地就能修，'
-              '内容零改动——样式块用 build.wechat_safe()，查看器先数 bz-view 再决定；'
-              '怎么改、怎么验收见 references/pitfalls.md 的「历史产物怎么救」')
+              '内容零改动——')
+        print('     python scripts/sanitize.py "<这份成品>" --zoom --out 修好.html')
+        print('     怎么改、怎么验收见 references/pitfalls.md 的「历史产物怎么救」')
     if extra_real:
         print('  ✗ 这几份另有内容缺陷（不在旧构建清单里，重建不保证消掉）：')
         for rel in extra_real:
@@ -1775,7 +1861,8 @@ def main():
         if max(prefill_cases(), qtag_cases(), marks_cases(),
                build_state_cases(), carry_cases(), recap_cases(),
                typ_cases(), esc_cases(), code_pick_cases(), balance_cases(), body_cases(),
-               verdict_cases(), pair_cases(), title_cases(), zoom_cases()):
+               verdict_cases(), pair_cases(), title_cases(), zoom_cases(),
+               remedy_cases(), patch_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 
