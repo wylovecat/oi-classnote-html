@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<title>撑破视口反向用例</title>
+<style>
+  .page{max-width:600px;width:100%;margin:0 auto;font:14px/1.7 system-ui,sans-serif}
+  .wide{width:900px;background:#fee;border:1px solid #c33;padding:8px}
+</style></head><body><div class="page">
+
+<!-- 这条判据（「无元素撑破视口」）在 v15.42 被查出一直在误报：
+     evaluate 里逐个读 rect 时布局还脏（视口刚从 1280 改成 390），
+     filter 拿到旧布局的 right≈958 就判红，而 map 再读时已经是 361——
+     判据与被报数值互相矛盾。修法是先强制一次布局、再把 rect 快照进数组。
+     这份夹具就是给「修完之后还必须会红」用的：900px 的容器在 390px 视口下
+     是真的撑破，必须仍然判红，并且报出来的数字能自证（right=924/390）。 -->
+<section class="mod" id="a0001">
+  <h2>坏样本：一个 900px 的固定宽容器</h2>
+  <div class="wide">这段在 390px 视口下必然撑破（宽 900px）。</div>
+</section>
+
+</div></body></html>

@@ -64,6 +64,11 @@ python scripts/bootstrap.py --root . --recap "https://r.qq.com/wetype/voicerecor
 和**几处易错点草稿**。看到 `预填 0 张卡` 就是 typ 的小节名没被认出来——先跑
 `python scripts/selftest.py --prefill` 确认解析器没退化，再照着报的小节名补别名。
 
+> **v14 之前建的讲次会被拒绝**：那些 `.build/` 里没有 `build.json`、自带 `build.py`，
+> 分段用的是旧键名（`IMG_A1487` / `SVG_BOARD`），当前工具链无法原地重建。
+> 默认直接拒、不写任何文件；确实要重建就加 `--accept-legacy`——旧 `.build`
+> 会整目录改名为 `.build.legacy-<时间戳>` 保留（不删），但只存在于旧分段里的正文要自己搬。
+
 **之后只有三步**：
 
 ```bash
@@ -104,6 +109,9 @@ python scripts/selftest.py --root ../..          # 全部课次
 python scripts/selftest.py --root ../.. --selfcheck    # 反向测试它自己
 python scripts/selftest.py --prefill                   # 解析回归用例（10 条，0.1 s）
 python scripts/selftest.py --scan --root "<笔记根>"     # 跨讲次体检：预填覆盖 / 代码无 main
+python scripts/selftest.py --deliverables --root "<笔记根>"  # 成品审计：已发出去的 HTML 还可用吗
+python scripts/selftest.py --deliverables --browser --root "<笔记根>"  # 再加浏览器层（JS/点不开/深底深字）
+python scripts/selftest.py --lint                      # 静态判据：子进程文本模式必须给 encoding
 
 # 4. 机械部分全部生成（bootstrap 已经替你跑过；单独排查时用）
 python scripts/extract_figures.py ".recap/<纪要>.html" -o .build/svg
@@ -162,6 +170,7 @@ oi-classnote-html/
 │   ├── extract_figures.py            ★ 纪要 figure → svg，补 id / 去角标 / 对账
 │   ├── jsrefs.py                     ★ 抽「脚本引用了哪些 DOM id」的唯一实现
 │   ├── selftest.py                   ★ 跨讲次自检：typ 骨架 + 历史产物；`--prefill` 跑解析回归用例
+│   │                                  `--deliverables` 审计笔记根目录的成品（可交付/只差重建/内容缺陷/被取代/旧布局）
 │   ├── rehearse.py                   ★ 合成讲次复演：铺场→代填易错点→回写→重建，打印预填/耗时账
 │   ├── gen_typ_draft.py              ★ v15.2：brief → typ 正文草稿；v15.12 起 `--apply` 直接插入
 │   ├── gen_typ_back.py               ★ v15.6：页面里的易错点 → typ 的 #warn（备份 + 跳过已有）

@@ -665,6 +665,9 @@ def main():
     ap.add_argument('--force', action='store_true', help='覆盖已存在的分段文件')
     ap.add_argument('--force-hand', action='store_true',
                     help='连「手写正文」也覆盖（默认拒绝，见 hand 判据的注释）')
+    ap.add_argument('--accept-legacy', action='store_true',
+                    help='承认这讲的 .build 是 v14 之前的布局：把它整目录改名为 '
+                         '.build.legacy-<时间戳> 后，从 typ 重新铺场（不删除旧文件）')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--prefill', action='store_true',
                     help='把 typ 的「思路分析」正文与 #warn 块预填进题卡（v14）。'
@@ -673,6 +676,37 @@ def main():
 
     root = os.path.abspath(a.root)
     bdir = os.path.join(root, a.build_dir)
+
+    # ---- 旧布局护栏（v15.42）----
+    # v14 之前的讲次，`.build/` 里没有 `build.json`，而自带一份 `build.py` +
+    # `part1_head.py` + `part3a/b/c.html`（算法四第 12 讲就是）。这类目录**不能**
+    # 用现在的 `build_json()` 重新描述：分段用的是当年那套按题命名的键
+    # （`IMG_A1487` / `SVG_BOARD`），新配置只会生成 `IMG_01` / `SVG_<figure-id>`，
+    # 于是 `bootstrap --force` 跑完，页面从「能用」变成「构建不出」——
+    # 而且报错只说「未替换的占位符」，像是使用者做错了什么。
+    # 这里先说清楚，并给一条不丢数据的路（整目录改名保留，不删）。
+    if os.path.isdir(bdir) and not os.path.exists(os.path.join(bdir, 'build.json')):
+        legacy = sorted(f for f in os.listdir(bdir)
+                        if f.endswith('.html') or f in ('build.py', 'part1_head.py'))
+        if legacy:
+            if not a.accept_legacy:
+                sys.exit(
+                    '这讲的 .build 是 v14 之前的布局（没有 build.json，自带 build.py）：\n'
+                    '  %s\n'
+                    '当前工具链无法原地重建它——分段里的键名（IMG_A1487 / SVG_BOARD）\n'
+                    '与现在的配置（IMG_01 / SVG_<figure-id>）对不上，硬跑只会把它变成\n'
+                    '「构建不出来」。两条路：\n'
+                    '  ① 不重建：这一讲的成品 HTML 已经是好的，改正文用 gen_typ_body.py 或直接改页面；\n'
+                    '  ② 真要重建：加 --accept-legacy（旧 .build 会改名为 .build.legacy-<时间戳> 保留，\n'
+                    '     不会删），再从 typ 铺一次场——只存在于旧分段里的正文需要自己搬过去。'
+                    % '\n'.join('  ' + x for x in legacy[:8]))
+            stamp = __import__('time').strftime('%Y%m%d-%H%M%S')
+            kept = os.path.join(root, '.build.legacy-' + stamp)
+            os.rename(bdir, kept)
+            print('! 旧布局 .build 已整目录改名保留：%s（没有删除）'
+                  % os.path.basename(kept))
+            os.makedirs(bdir, exist_ok=True)
+
     # 短文本的持久化覆盖（v15.21）：qtag / PART 副标题 / 图注 / 首屏 sub / 摘要
     # 只有 HTML 里有，`bootstrap --force` 重建会冲掉；存在这里就不会丢。
     ov_path = os.path.join(bdir, 'overrides.json')

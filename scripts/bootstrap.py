@@ -123,6 +123,9 @@ def main():
     ap.add_argument('--force', action='store_true', help='覆盖已存在的分段文件')
     ap.add_argument('--force-hand', action='store_true',
                     help='连手写正文也覆盖（默认拒绝：先看 scaffold 的提示）')
+    ap.add_argument('--accept-legacy', action='store_true',
+                    help='这讲的 .build 是 v14 之前的布局（无 build.json）：'
+                         '整目录改名为 .build.legacy-<时间戳> 保留后重建')
     ap.add_argument('--no-place', action='store_true',
                     help='不自动搬图（默认按「纪要小节 → 题号」自动归位）')
     ap.add_argument('--no-prefill', action='store_true',
@@ -135,6 +138,29 @@ def main():
     bdir = os.path.join(root, a.build_dir)
     t0 = time.time()
     print('=== bootstrap：%s ===' % root)
+
+    # 0) 旧布局护栏（v15.42）。放到第一步之前：scaffold 在第 5 步才拒，
+    #    那时图件/题面卡/figure.css 已经白跑一遍，目录里多出一堆用不上的产物。
+    #    判据 = 「.build 里有分段或 build.py，却没有 build.json」——v14 之前的讲次都长这样。
+    if os.path.isdir(bdir) and not os.path.exists(os.path.join(bdir, 'build.json')):
+        legacy = [f for f in os.listdir(bdir)
+                  if f.endswith('.html') or f in ('build.py', 'part1_head.py')]
+        if legacy and a.accept_legacy:
+            # 改名必须发生在**任何一步之前**：图件（.build/svg）、题面卡（.build/spec）
+            # 都是第 1~4 步抽进当前 .build 的；改晚了一步就会把它们一起搬走，
+            # 紧接着 scaffold 报「.build/svg/ 空」——实测踩过。
+            kept = os.path.join(root, a.build_dir + '.legacy-' + time.strftime('%Y%m%d-%H%M%S'))
+            os.rename(bdir, kept)
+            os.makedirs(bdir, exist_ok=True)
+            print('! 旧布局 .build 已整目录改名保留：%s（没有删除）'
+                  % os.path.basename(kept))
+        elif legacy:
+            sys.exit('这讲的 .build 是 v14 之前的布局（没有 build.json，自带 build.py）：%s\n'
+                     '当前工具链无法原地重建它（分段里的键名 IMG_A1487 / SVG_BOARD 与新配置对不上）。\n'
+                     '  ① 不重建：成品 HTML 已经是好的；改正文用 gen_typ_body.py 或直接改页面\n'
+                     '  ② 真要重建：bootstrap --force --accept-legacy'
+                     '（旧 .build 整目录改名为 .build.legacy-<时间戳> 保留，不删）'
+                     % '、'.join(sorted(legacy)[:8]))
 
     # 1) 纪要
     recaps = sorted(glob.glob(os.path.join(root, '.recap', '*.html')))
@@ -241,6 +267,8 @@ def main():
         args.append('--force')
     if a.force_hand:
         args.append('--force-hand')
+    if a.accept_legacy:
+        args.append('--accept-legacy')
     if not a.no_prefill:
         args.append('--prefill')
     run('scaffold', args, root)

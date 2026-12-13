@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<title>对比度反向用例：深底浅字 + 淡染底</title>
+<style>
+  .page{max-width:600px;margin:0 auto;font:14px/1.7 system-ui,sans-serif}
+  figure.dv{border:1px solid #ccc;border-radius:10px;padding:10px;margin:12px 0}
+  pre{background:#101820;color:#e8eef2;padding:10px;border-radius:8px;margin:0}
+  /* 第二张图复现 v15.42 的误报现场：内联 code 只有 9% 的淡染底，
+     真实显示是白底上的浅青；判据必须按 alpha 合成后再算对比度，
+     否则会把 rgba(14,107,138,.09) 当实色，算出 1.37 的假红。 */
+  code.tinted{background:rgba(14,107,138,.09);color:#0a5570;padding:1px 4px;border-radius:4px}
+</style></head><body><div class="page">
+
+<section class="mod" id="a0001">
+  <figure class="dv" data-visual-id="dark-on-light-text">
+    <pre>int dp[N][2];  // 深底浅字：对比度高，必须判绿</pre>
+  </figure>
+</section>
+
+<section class="mod" id="a0002">
+  <figure class="dv" data-visual-id="alpha-tint">
+    <p>答案是 <code class="tinted">min(dp[0][0], dp[0][1]) = 1</code>：淡染底上的深字，真实可读。</p>
+  </figure>
+</section>
+
+</div></body></html>

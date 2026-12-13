@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.41",
+  "version": "2.9.42",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -90,6 +90,25 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.42",
+      "notes": [
+        "判据静默失效（真 BUG）：browser_check.py:selfcheck 与 build.py 的 node --check 两处 subprocess.run(text=True) 漏 encoding，中文 Windows 下父进程按 GBK 解码子进程的 UTF-8 输出，异常抛在读线程、r.stdout 变 None，must 判据名一个都匹配不到——rehearse --full --variants 在这台机器上永远红，修后 24 项断言全绿 / 19.95 s",
+        "新增 python scripts/selftest.py --lint：AST 扫 scripts/*.py，run/Popen/call/check_call/check_output 命中 text=True 或 universal_newlines=True 却没给 encoding/errors 就判红；--selfcheck 先静默跑它。反向证明：喂 git show HEAD 的旧源码，精确报出 browser_check.py:440 与 build.py:164",
+        "新增 python scripts/selftest.py --deliverables --root <笔记根>：按体积（>=400 KB）认成品 HTML，配同目录 typ 并发跑 verify，分五档 —— ✓可交付 / ~只差重建 / ✗内容缺陷 / ·被取代(同目录有更新成品) / ⚠v14旧布局。真实目录实测 25 份：✓3 ~19 ·2 ⚠1 ✗0",
+        "旧布局护栏：v14 之前的讲次 .build 没有 build.json、自带 build.py、分段用旧键名（IMG_A1487 / SVG_BOARD），bootstrap --force 会把「能用的页面」变成「构建不出来」。现在 bootstrap 第 0 步就拒（零副作用），--accept-legacy 才整目录改名为 .build.legacy-<时间戳> 后重建；改名必须在抽图件之前，否则会把刚抽的 .build/svg 一起搬走",
+        "build.py 占位符兜底从「一行键名」改成点名：在哪个分段 + 该往 build.json 哪一段补（SPEC_/CODE_/IMG_/SVG_ 四类各一句可执行下一步）",
+        "真实笔记目录验收：最新讲次（算法七第 13 讲）iterate 全绿 10.8 s，屏幕联系图 15 屏；selftest --scan 91 份 typ / 393 题 / 硬问题 0",
+        "selftest --scan 把「预填 0 字」分两种：typ 里没有正文小节 → 标「只写了板书/代码，typ 里没有讲解」（不算问题）；有正文小节却没取到 → 判红并点名查小节名。实测 91 份 typ / 393 题：有正文的 55 份全部预填成功（212 题），硬问题 0；另 34 份缺的是内容不是解析",
+        "浏览器层判据假警（1/2）：无元素撑破视口在视口 1280→390 后逐个读 rect，filter 拿到脏布局的旧 rect（right≈958）判红，map 再读已是 361——数字与屏幕矛盾，带 --shot 时又被截图冲干净，于是同一条判据时红时绿。改为先强制布局再快照 rect，报出 right=…/innerW=… 自证",
+        "浏览器层判据假警（2/2）：字/底对比度把第一个 alpha>0.05 的底色当实色，9% 淡染的内联 code 被算成 1.37 假红。改为按 alpha 逐层合成到白底再算；截图肉眼确认原本可读",
+        "两条判据修完都配了反向夹具（bench/geom/wide.html 真撑破 rc=1；bench/contrast/bad.html 深底深字 rc=1；contrast/good.html 含 9% 淡染底必须 rc=0），selfcheck 从 2 条夹具扩到 5 条",
+        "25 份成品浏览器层实测：修前 17/25、修后 18/25；剩余 7 份全是旧构建（6 份缺 zoom.html 注入、1 份深色代码面板被纪要规则盖掉），副本证明重生成 figure.css 后转绿——与静态审计的「内容缺陷 0」一致",
+        "selftest --deliverables 新增 --browser：一条命令把静态层（并发 8，约 1 s）与浏览器层（并发 3，每份约 5 s，被取代的成品跳过）一起验完；结论按下一步动作分档 —— ✓可交付 / ~旧构建 / ~先重建再看 / ✗内容缺陷",
+        "第三个「判据红了、审计报绿」的缺陷：解析判红行只认行尾是 ✗，而判据把证据跟在标记后面（`… ✗ [['pre.', 1.14]]` 行尾是 ]），整行被跳过；改为按标记位置切出判据名，并加 4 条解析回归用例进 --selfcheck（带证据的行要认；汇总行/小节标题/通过的判据都不算）",
+        "实测同一命令：✓3 / ~19 / ✗0 / ·2 / ⚠1，浏览器层 18 通过 / 5 红，5 红全落在「先重建再看」档"
+      ]
+    },
     {
       "version": "2.9.41",
       "notes": [

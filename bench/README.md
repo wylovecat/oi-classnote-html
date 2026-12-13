@@ -28,6 +28,28 @@ python scripts/rehearse.py --full   # 再加浏览器层与联系图，约 3 s
 python scripts/rehearse.py --keep   # 保留临时目录，产物可打开看
 ```
 
+## 反向测试夹具（判据「会不会红」的证据）
+
+`bench/lecture/` 是**输入**夹具（给 `rehearse.py` 铺场）；
+下面这几个是**判据**夹具，给 `browser_check.py --selfcheck` 用：
+
+```
+bench/geom/good.html        正常图件：一条都不该红
+bench/geom/bad.html         子元素压出图框 + 字叠字（rc=1）
+bench/geom/wide.html        900px 容器在 390 视口下真撑破（rc=1，报 right=924/390）
+bench/contrast/bad.html     深底深字，对比度约 1.2（rc=1）
+bench/contrast/good.html    深底浅字（绿）+ 9% 淡染底的内联 code（绿）
+```
+
+为什么对比度那两条要成对存在：v15.42 查出这条判据把 9% 的淡染底当实色，
+报了 1.37 的假红；修法是按 alpha 合成。`contrast/good.html` 里第二张图就是
+**误报现场**——它必须是绿的，否则「修掉误报」很容易变成「再也不报」；
+`contrast/bad.html` 是反方向的证据：真正的深底深字必须仍然红。
+
+```bash
+python scripts/browser_check.py --selfcheck   # 5 条夹具，约 12 s
+```
+
 ## 阈值策略
 
 `scripts/rehearse.py` 顶部的常量是**这一轮实测**的结果：

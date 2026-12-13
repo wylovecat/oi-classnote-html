@@ -150,12 +150,26 @@ def contrast_check(page):
           return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
         return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
       };
-      const bgOf = el => {           // 自己没底色就往上找第一个不透明的祖先
+      // v15.42：底色必须**按 alpha 合成**，不能「第一个 alpha>0.05 的就当实色」。
+      // 误报实测（算法六第 12 讲 `strategy-game-demo`）：内联 <code> 的底色是
+      // rgba(14,107,138,.09) —— 9% 的淡染，真实显示是白底上的浅青；
+      // 旧写法把这个半透明值当实色拿去比，算出色差 1.37 判红。
+      // 截图肉眼一看：字清清楚楚。同一个缺陷也解释了「同一条判据有时红有时绿」
+      // 以外的另一种误报来源——判据报的数字和屏幕上看到的东西对不上。
+      const bgOf = el => {
+        const layers = [];
         for (let e = el; e; e = e.parentElement) {
           const c = parse(getComputedStyle(e).backgroundColor);
-          if (c && c.a > 0.05) return c;
+          if (c && c.a > 0) layers.push(c);
         }
-        return {r: 255, g: 255, b: 255, a: 1};
+        let bg = {r: 255, g: 255, b: 255, a: 1};   // 从白纸开始，由外向内叠加
+        for (let i = layers.length - 1; i >= 0; i--) {
+          const c = layers[i], a = c.a;
+          bg = {r: c.r * a + bg.r * (1 - a),
+                g: c.g * a + bg.g * (1 - a),
+                b: c.b * a + bg.b * (1 - a), a: 1};
+        }
+        return bg;
       };
       const out = [];
       document.querySelectorAll(sels).forEach(el => {
@@ -309,6 +323,16 @@ def geometry(page, label):
     }''')
     check(not bad, 'SVG 文字不越出图件', str(bad[:5]))
 
+    # v15.42：这条判据一直在**误报**，实测抓到了。改动前后同一份产物：
+    #   ✗ ['board-body', 'board-body', 'board-body']
+    #   而把数值打出来是 right=361 / innerW=390 —— 根本没越界。
+    # 原因是 evaluate 里 `filter()` 逐个读 rect 时，视口刚改过（1280 → 390）、
+    # 布局还是脏的，前几次读取拿的是**旧布局**（1280 那套，right≈958），
+    # 于是元素被判红；等 `.map()` 再读一次时布局已经重排完，数值变成 361——
+    # 判据与被报的数值互相矛盾，人也无从判断。`--shot` 时会先截全页图，
+    # 那一步顺手把布局冲干净了，所以同一条判据「有时绿有时红」（更坏）。
+    # 现在先强制一次布局（读 body 的 rect），再一次性把 rect 快照进数组，
+    # filter 与 map 用**同一份**数值：判红的那几个数字必须真的越界。
     wide = page.evaluate('''() => {
       const scrollable = e => {
         for (let p = e.parentElement; p; p = p.parentElement) {
@@ -317,12 +341,18 @@ def geometry(page, label):
         }
         return false;
       };
-      return [...document.querySelectorAll('.page *')]
-        .filter(e => !scrollable(e))
-        .filter(e => e.getBoundingClientRect().right > innerWidth + 1)
+      document.body.getBoundingClientRect();          // 冲掉脏布局
+      const snap = [...document.querySelectorAll('.page *')].map(e => {
+        const r = e.getBoundingClientRect();
+        return { e: e, right: r.right };
+      });
+      const vw = innerWidth;
+      return snap
+        .filter(x => x.right > vw + 1 && !scrollable(x.e))
         .slice(0, 6)
-        .map(e => (e.className && e.className.baseVal !== undefined
-                   ? e.className.baseVal : e.className) || e.tagName);
+        .map(x => (((x.e.className && x.e.className.baseVal !== undefined
+                     ? x.e.className.baseVal : x.e.className) || x.e.tagName)
+                   + ' right=' + Math.round(x.right) + '/' + vw));
     }''')
     check(not wide, '无元素撑破视口（滚动容器内不计）', str(wide))
 
@@ -419,6 +449,16 @@ SELFCHECK = [
     ('geom/good.html', 0, [], '正常图件：一条都不该红'),
     ('geom/bad.html', 1, ['图件子元素不压出图框', '图件内文字不互相压住'],
      '子元素压出图框 + 字叠字'),
+    # v15.42：这条判据曾被查出「一直在误报」（脏布局下的旧 rect），修完之后
+    # 必须证明它**仍然会红**——否则「不再误报」就可能只是「再也不会报」。
+    ('geom/wide.html', 1, ['无元素撑破视口'],
+     '900px 容器在 390 视口下真撑破'),
+    # 对比度这条同理：底色改成按 alpha 合成后，深底深字必须仍红；
+    # good.html 里第二张图是误报现场（9% 淡染底），必须仍绿。
+    ('contrast/bad.html', 1, ['字/底对比度'],
+     '深底深字（对比度约 1.2）'),
+    ('contrast/good.html', 0, [],
+     '深底浅字 + 淡染底都该绿'),
 ]
 
 
@@ -437,8 +477,15 @@ def selfcheck():
     for rel, want_rc, must, why in SELFCHECK:
         url = 'file://' + os.path.join(bench, rel)
         try:
+            # 必须显式给 encoding：`text=True` 不给编码时按**本地码页**解码
+            # （中文 Windows = GBK），而子进程已经 `_console.utf8()` 把 stdout
+            # 改成 UTF-8 了——`✓`/`✗` 那几个字节 GBK 解不了，异常抛在
+            # `subprocess` 的读线程里，`r.stdout` 变成 None，
+            # 于是 must 里的判据名一个都匹配不上：**好判据被判成「没开火」**，
+            # `rehearse.py --full` 在中文 Windows 上永远红（v15.42 实测）。
             r = subprocess.run([sys.executable, os.path.abspath(__file__), url],
-                               capture_output=True, text=True, timeout=180)
+                               capture_output=True, text=True, timeout=180,
+                               encoding='utf-8', errors='replace')
         except subprocess.TimeoutExpired:
             # 超时本身就是一条判据：`_pagewait` 没超时上限时，一个懒加载图
             # 能把整个脚本挂死 25 分钟（v15.33 实测，真实产物）。

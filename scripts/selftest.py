@@ -443,12 +443,17 @@ def scan(root, pattern):
             else:
                 seen[c] = q
         if qs and chars == 0:
-            notes.append('**预填 0 字**')
-            # 有正文却一个字都没取到 = 解析器退化的信号（C28），这是硬问题；
-            # 空壳 typ（`#tip[\n\n]`）不算。
+            # 两种「0 字」必须分开说，否则一次扫描 40 行 `**预填 0 字**` 会被
+            # 读成「解析器全线退化」，而实际大多是「typ 里压根没写讲解」：
+            # 算法六_07 / 算法七_07 只有 `=== 板书分析` 与 `=== 代码实现`，
+            # 没有思路/题意可预填——0 字是对的（2026-12 实测核对过两份）。
+            # 有正文却取不到才是 C28 那类解析退化，那种同时会进 hard。
             if has_prose_section(txt):
+                notes.append('**有正文但预填 0 字（查小节名）**')
                 hard.append('%s：有正文小节，但预填 0 字（查小节名，见 C28）'
                             % rel)
+            else:
+                notes.append('只写了板书/代码，typ 里没有讲解')
         total_q += len(qs)
         pre_q += len(got)
         files_pre += 1 if got else 0
@@ -580,6 +585,121 @@ def selfcheck(root, typs):
     return 0
 
 
+# 子进程调用里「文本模式必须带 encoding」的静态判据（v15.42）。
+#
+# 为什么要有：`text=True` 不给 `encoding` 时，Python 按**本地码页**解码
+# （中文 Windows = GBK），而本仓库每个入口都 `_console.utf8()` 把 stdout 改成了
+# UTF-8——`✓`/`✗` 那几个字节 GBK 解不了，异常抛在 subprocess 的读线程里，
+# `r.stdout` 直接变成 None。后果不是报错，而是**判据看起来跑过了、却什么都没看到**：
+# `browser_check --selfcheck` 会稳定报「缺判据」，于是 `rehearse.py --full`
+# 在中文 Windows 上永远是红的（实测过：整个发布门禁形同虚设）。
+# 十处调用里九处本来就写了 encoding，只有两处漏了——靠人盯代码盯不住，所以上机器。
+LINT_SAMPLE = '''
+import subprocess
+subprocess.run(['x'], capture_output=True, text=True)                  # 违反：缺 encoding
+subprocess.run(['x'], capture_output=True, universal_newlines=True)     # 违反：同上
+subprocess.run(['x'], capture_output=True, text=True, encoding='utf-8')  # 合规
+subprocess.run(['x'], capture_output=True)                             # 与文本无关
+subprocess.run(['x'], capture_output=True, text=False)                 # 二进制模式
+'''
+
+_IPC_FUNCS = {'run', 'Popen', 'call', 'check_call', 'check_output'}
+
+
+def lint_encoding(sources):
+    """`sources` = [(名字, 源码)] → [(名字, 行号, 片段)]。
+
+    只报「命中了文本模式、却没有 encoding」的调用；`text=False` 不算。
+    """
+    import ast
+    bad = []
+    for name, src in sources:
+        try:
+            tree = ast.parse(src)
+        except SyntaxError as e:
+            bad.append((name, getattr(e, 'lineno', 0) or 0, '语法错误，无法静态检查'))
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            fn = node.func
+            fname = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, 'id', '')
+            if fname not in _IPC_FUNCS:
+                continue
+            kw = {k.arg: k.value for k in node.keywords if k.arg}
+            if 'encoding' in kw or 'errors' in kw:
+                continue
+            text = kw.get('text', kw.get('universal_newlines'))
+            if text is None:
+                continue
+            if isinstance(text, ast.Constant) and text.value is False:
+                continue
+            bad.append((name, node.lineno, '%s(... text=%s)' % (fname, ast.unparse(text))))
+    return bad
+
+
+def lint_report(scripts_dir=None, quiet=False):
+    """跑一遍静态判据，并用一段坏样本证明它真的会红。"""
+    scripts_dir = scripts_dir or HERE
+    sources = []
+    for f in sorted(glob.glob(os.path.join(scripts_dir, '*.py'))):
+        with open(f, encoding='utf-8') as fh:
+            sources.append((os.path.basename(f), fh.read()))
+    bad = lint_encoding(sources)
+
+    # 反向测试：判据必须对坏样本开火，否则它自己就是「静默失效」
+    fired = bool(lint_encoding([('sample.py', LINT_SAMPLE)]))
+    if not quiet:
+        print('=== 子进程编码判据 ===')
+        print('  反向测试（坏样本必须红）      %s' % ('✓' if fired else '✗ 判据没开火'))
+        for name, line, why in bad:
+            print('  ✗ %s:%d  %s' % (name, line, why))
+        if bad:
+            print('  → 加 encoding=\'utf-8\', errors=\'replace\'（与本仓库其余调用一致）')
+        else:
+            print('  ✓ %d 个脚本扫过，文本模式的子进程调用都带了 encoding'
+                  % len(sources))
+    if not fired:
+        return 1
+    return 1 if bad else 0
+
+
+def marks_cases():
+    """`_parse_marks` 的回归用例（v15.42）。
+
+    这条解析喂给「成品审计」，判错的方向有两种，而且都很难被发现：
+      · 漏判（行尾不是 ✗ 就跳过）→ **判据红了，审计报绿**；
+      · 误判（把汇总行、小节标题当成判据名）→ 审计满屏假红。
+    真实样本来自 browser_check / verify 的实际输出。
+    """
+    sample = '\n'.join([
+        '=== 移动 390 ===',
+        '  横向溢出 ≤ 1                                     ✓ got 0',
+        '  无元素撑破视口（滚动容器内不计）                             ✗ [\'board-body\']',
+        '  字/底对比度 ≥ 2（深底深字会整段读不出）                       ✗ [[\'pre.\', 1.14]]',
+        '  板书图点得开（放大查看器）                                ✗ 点上去没有反应',
+        '  图件子元素不压出图框（窄屏塌陷）                             ✓ []',
+        '',
+        '未通过 2 项：[\'无元素撑破视口（滚动容器内不计）\']',
+    ])
+    got = _parse_marks(sample)
+    want = ['无元素撑破视口（滚动容器内不计）',
+            '字/底对比度 ≥ 2（深底深字会整段读不出）',
+            '板书图点得开（放大查看器）']
+    checks = [
+        ('带证据的行也要认（行尾不是 ✗）', got == want),
+        ('汇总行不算判据', not any('未通过' in g for g in got)),
+        ('小节标题不算判据', not any(g.startswith('=') for g in got)),
+        ('通过的判据不算', len(got) == 3),
+    ]
+    print('=== 判据行解析用例（%d 条）===' % len(checks))
+    bad = 0
+    for name, ok in checks:
+        print('  %-34s %s' % (name, '✓' if ok else '✗ %r' % got))
+        bad += 0 if ok else 1
+    return 1 if bad else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -613,6 +733,228 @@ def check_product(html_path, typ_path, label, result=None):
     return False
 
 
+# 「旧构建」判据：它们查的是**构建器在某一版之后才注入/合并的东西**（板书放大查看器、
+# 微信预览要求的单一样式块），早就发出去的讲次当然没有——那不是缺陷，是没重建。
+# 审计必须把这两类分开：前者重跑 build 就好，后者要改内容或 typ。
+# 混在一起报的话，「20 份要处理」这种结论没人会去动。
+OLD_BUILD_MARKS = ('板书图可放大', '样式块唯一', '样式内无标签字样')
+
+# 成品的最小体积：讲次级自包含 HTML 都在 900 KB 以上，一期纪要 HTML 只有几十 KB。
+# 用体积而不是文件名来认「这份是交付物」，比维护一张命名白名单可靠。
+DELIVERABLE_MIN_KB = 400
+
+
+def verify_verdict(html_path, typ_path):
+    """跑一次 verify，把红的判据拆成（内容缺陷, 旧构建落后）。"""
+    r = run_verify(html_path, typ_path)
+    names = _parse_marks(r.stdout)
+    stale = [n for n in names if any(m in n for m in OLD_BUILD_MARKS)]
+    real = [n for n in names if n not in stale]
+    return r.returncode, real, stale
+
+
+def _sibling_typ(lesson_dir):
+    p = os.path.join(lesson_dir, '课堂笔记.typ')
+    if os.path.exists(p):
+        return p
+    c = sorted(glob.glob(os.path.join(lesson_dir, '*笔记*.typ')))
+    return c[0] if c else None
+
+
+def _legacy_build(lesson_dir):
+    """这讲的 .build 是不是 v14 之前的布局（有分段/build.py，没有 build.json）。
+
+    为什么审计要单独认这一类：这类讲次**不能原地重建**（键名对不上，
+    `bootstrap` 会拒绝，见 scaffold 的护栏），所以它红的判据既不是「构建落后」
+    也不是「随手能修」——把它塞进任何一档都会给出错误的下一步。
+    """
+    b = os.path.join(lesson_dir, '.build')
+    if not os.path.isdir(b) or os.path.exists(os.path.join(b, 'build.json')):
+        return False
+    try:
+        names = os.listdir(b)
+    except OSError:
+        return False
+    return any(f.endswith('.html') or f in ('build.py', 'part1_head.py') for f in names)
+
+
+def _parse_marks(stdout, mark='✗'):
+    """从 verify / browser_check 的输出里取「判红了的判据名」。
+
+    为什么不能只认「行尾是 ✗」：判据常常把**证据**跟在标记后面
+    （`无元素撑破视口（滚动容器内不计）  ✗ ['board-body']`、
+    `字/底对比度 ≥ 2  ✗ [['pre.', 1.14]]`），这些行末尾是 `]` 不是 `✗`。
+    原来按行尾判断就会把它们整行漏掉——**判据红了，审计却报绿**。
+    v15.42 实测：算法七第 11 讲的对比度就是这么被漏掉的（单独跑红、审计报绿）。
+    """
+    names = []
+    for ln in (stdout or '').split('\n'):
+        s = ln.rstrip()
+        t = s.strip()
+        if not t or t.startswith(('未通过', '结果', '=', '- ', '·')):
+            continue
+        i = s.rfind(mark)
+        if i < 0:
+            continue
+        name = s[:i].strip()
+        if len(name) < 4 or name.endswith(('：', ':')):
+            continue
+        names.append(name)
+    return names
+
+
+BROWSER_OLD_MARKS = ('板书图点得开',)
+
+
+def browser_verdict(html_path):
+    """跑一次浏览器层，返回 (rc, [红掉的判据名])。
+
+    用 `file://` 而不是起 HTTP 服务：成品是**自包含**单文件（图片 base64 内联），
+    少一个失败点，也不用动讲次目录。`browser_check --selfcheck` 本身就用
+    file:// 跑夹具，这条路是通的。
+    """
+    bc = os.path.join(HERE, 'browser_check.py')
+    uri = 'file:///' + os.path.abspath(html_path).replace('\\', '/')
+    try:
+        r = subprocess.run([sys.executable, bc, uri], capture_output=True,
+                           text=True, encoding='utf-8', errors='replace',
+                           timeout=600)
+    except subprocess.TimeoutExpired:
+        return 124, ['浏览器层超时（600 s）']
+    fails = _parse_marks(r.stdout)
+    return r.returncode, fails
+
+
+def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
+    """把「已经发出去的那份 HTML」当对象验一遍。
+
+    为什么需要它：`selftest` 默认按 `课堂笔记.typ` 找讲次，只认现行命名的那一批；
+    而真实笔记根目录里躺着 20 多份命名各异的成品（`算法七_13课堂笔记.html`、
+    `第12讲 倍增_课堂笔记.html`…），它们才是学生手里的东西。审计的对象应该是
+    **这些文件**，不是 typ。
+
+    `browser=True` 时再逐份跑浏览器层：静态判据只能证明「东西在不在」，
+    JS 报错 / 板书图点不开 / 深底深字只有真打开页面才看得见。
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    skip = {'.build', '.recap', '.oi-assist', '.backup', '.github', 'img', '.git'}
+    items = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        # backup-v13 / backup-xxx 这类历史备份里也是 1 MB 的 HTML，别当成品
+        dirnames[:] = [d for d in dirnames
+                       if d not in skip and not d.lower().startswith('backup')]
+        for fn in filenames:
+            if not fn.lower().endswith('.html'):
+                continue
+            if '纪要' in fn or '总结' in fn:
+                continue
+            p = os.path.join(dirpath, fn)
+            try:
+                if os.path.getsize(p) < min_kb * 1024:
+                    continue
+            except OSError:
+                continue
+            items.append(p)
+
+    if not items:
+        print('没找到成品 HTML（root=%s，阈值 %d KB）' % (root, min_kb))
+        return 1
+
+    jobs = []
+    for p in items:
+        typ = _sibling_typ(os.path.dirname(p))
+        jobs.append((p, typ))
+
+    def one(job):
+        p, typ = job
+        if not typ:
+            return p, None, [], []
+        return (p,) + verify_verdict(p, typ)
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        results = list(ex.map(one, jobs))
+    results.sort(key=lambda r: -os.path.getmtime(r[0]))
+
+    print('=== 成品审计：%s ===' % root)
+    print('  %-52s %s' % ('文件', '结论'))
+    # 同一课次目录里可能有两次构建的成品（`第12讲 SPFA_课堂笔记.html` 与后来的
+    # `算法五_12课堂笔记.html`）。旧的那份不是「坏」，是**被取代**——把它报成
+    # 内容缺陷会让真正的缺陷淹没在噪声里。所以按目录取最新的一份作为当班成品。
+    newest = {}
+    for p, _, _, _ in results:
+        d = os.path.dirname(p)
+        if d not in newest or os.path.getmtime(p) > os.path.getmtime(newest[d]):
+            newest[d] = p
+
+    broken, stale_only, ok, notyp, superseded, legacy = [], [], [], [], [], []
+    # 浏览器层只对「当班成品」跑：被取代的那两份跑它纯属浪费两分钟。
+    br = {}
+    if browser:
+        todo = [p for p, _, _, _ in results
+                if not (os.path.dirname(p) in newest and newest[os.path.dirname(p)] != p)]
+        print('\n  浏览器层：%d 份逐份打开（每份约 5 s，共约 %.0f 分钟）…'
+              % (len(todo), len(todo) * 5 / 60.0))
+        with ThreadPoolExecutor(max_workers=3) as ex:
+            for p, res in ex.map(lambda x: (x, browser_verdict(x)), todo):
+                br[p] = res
+
+    for p, typ, real, stale in results:
+        rel = os.path.relpath(p, root).replace('\\', '/')
+        brc, bfails = br.get(p, (None, []))
+        # 浏览器层红掉的判据也分两档：v15.32 之后才注入的「板书图点得开」属于
+        # 旧构建；其余（JS 报错、深底深字、图件几何）是真的会让学生看不到东西。
+        b_stale = [x for x in bfails if any(m in x for m in BROWSER_OLD_MARKS)]
+        b_real = [x for x in bfails if x not in b_stale]
+        if os.path.dirname(p) in newest and newest[os.path.dirname(p)] != p:
+            verdict, bucket = '· 已被同目录新产物取代', superseded
+        elif typ is None:
+            verdict, bucket = '? 找不到同名 typ，没法验', notyp
+        elif b_real and (stale or b_stale):
+            # 静态本来就提示「旧构建」，浏览器层又红：先重建再看。
+            # 实测依据：算法七第 11 讲的深色代码面板（pre 1.14）在副本里重生成
+            # figure.css 后就转绿了——重建能修的东西不该被报成「改内容」。
+            # 重建后仍红，下一轮审计自然会把它移进「内容缺陷」。
+            verdict, bucket = ('~ 先重建再看：%s' % '；'.join(b_real)[:56], stale_only)
+        elif b_real:
+            verdict, bucket = '✗ 浏览器层：%s' % '；'.join(b_real)[:60], broken
+        elif real and _legacy_build(os.path.dirname(p)):
+            verdict, bucket = ('⚠ v14 旧布局：%s（不能原地重建）'
+                               % '；'.join(real)[:60], legacy)
+        elif real:
+            verdict, bucket = '✗ 内容缺陷：%s' % '；'.join(real)[:70], broken
+        elif stale or b_stale:
+            why = '；'.join(stale + b_stale)[:44]
+            verdict, bucket = '~ 旧构建（%s）' % why, stale_only
+        else:
+            verdict, bucket = '✓ 可交付', ok
+        bucket.append(rel)
+        print('  %s  %s' % (rel.ljust(50)[:50], verdict))
+
+    print('\n  合计 %d 份：✓ %d ／ ~ 只差重建 %d ／ ✗ 内容缺陷 %d ／ '
+          '· 被取代 %d ／ ⚠ 旧布局 %d ／ ? 无 typ %d'
+          % (len(results), len(ok), len(stale_only), len(broken),
+             len(superseded), len(legacy), len(notyp)))
+    if broken:
+        print('  ✗ 这些得改内容（重跑 build 不会自己好）：')
+        for rel in broken:
+            print('     · %s' % rel)
+    if stale_only:
+        print('  ~ 这些重跑一次 build 即可（判据加严，旧产物没跟上）：')
+        print('     ' + '、'.join(x.split('/')[-1] for x in stale_only[:8])
+              + ('…' if len(stale_only) > 8 else ''))
+    if browser:
+        print('  浏览器层：%d 份通过 / %d 份红（含静态已红的）'
+              % (sum(1 for v in br.values() if v[0] == 0), len(br) - sum(
+                  1 for v in br.values() if v[0] == 0)))
+    if legacy:
+        print('  ⚠ 这些是 v14 之前的布局，**不能原地重建**（分段键名与新配置对不上）：')
+        for rel in legacy:
+            print('     · %s' % rel)
+        print('     真要重建：bootstrap --force --accept-legacy —— 旧 .build 整目录改名保留，'
+              '但只存在于旧分段里的正文要自己搬')
+    return 1 if broken or notyp or legacy else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default='.', help='笔记仓库根目录（向下找 课堂笔记.typ）')
@@ -627,6 +969,15 @@ def main():
                     help='只跑预填回归用例（不需要笔记根目录，约 0.1 s）')
     ap.add_argument('--scan', action='store_true',
                     help='按 --pattern 扫一批 typ 做跨讲次体检（预填覆盖 / 代码无 main）')
+    ap.add_argument('--lint', action='store_true',
+                    help='静态判据：text=True 的子进程调用必须显式给 encoding'
+                         '（中文 Windows 上漏写会让判据静默失效）')
+    ap.add_argument('--deliverables', action='store_true',
+                    help='审计整个笔记根目录里的成品 HTML（按体积认），'
+                         '分成「可交付 / 只差重建 / 内容缺陷」三档')
+    ap.add_argument('--browser', action='store_true',
+                    help='配合 --deliverables：再逐份跑浏览器层'
+                         '（JS 报错 / 板书图点不开 / 深底深字），每份约 5 s')
     ap.add_argument('--pattern', default='*笔记*.typ',
                     help='配合 --scan：文件名模式（默认 *笔记*.typ，'
                          '含 `笔记迭代` / `笔记.260905` 这类变体）')
@@ -641,12 +992,22 @@ def main():
     if a.prefill:
         return max(prefill_cases(), qtag_cases())
 
+    if a.lint:
+        return lint_report()
+
+    if a.deliverables:
+        return deliverables(root, browser=a.browser)
+
     if a.scan:
         return scan(root, a.pattern)
 
     if a.selfcheck:
-        if max(prefill_cases(), qtag_cases()):
-            sys.exit('预填回归用例未通过')
+        lint_rc = lint_report(quiet=True)
+        if lint_rc:
+            print('✗ 子进程编码判据未通过（先修 scripts/ 里的调用，再看下面的反向测试）')
+            return lint_rc
+        if max(prefill_cases(), qtag_cases(), marks_cases()):
+            sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 
     if a.lesson:

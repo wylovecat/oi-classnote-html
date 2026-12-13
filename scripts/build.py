@@ -161,7 +161,12 @@ def check_js_syntax(page):
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 f.write(body)
-            r = subprocess.run([node, '--check', tmp], capture_output=True, text=True)
+            # 同 browser_check.py 的 selfcheck：`text=True` 不给 encoding 会按本地
+            # 码页（中文 Windows = GBK）解码子进程的 UTF-8 输出。node 的报错里
+            # 一带中文（题号/文案片段）就会在读线程里抛 UnicodeDecodeError，
+            # `r.stderr` 变成 None，这条语法判据退化成「永远看不见错误」。
+            r = subprocess.run([node, '--check', tmp], capture_output=True, text=True,
+                               encoding='utf-8', errors='replace')
             if r.returncode != 0:
                 lines = [ln.strip() for ln in (r.stderr or '').splitlines() if ln.strip()]
                 # 去掉「…	mpXXXX.js:2」这种临时路径行，只留错误类型与出错片段
@@ -309,6 +314,54 @@ def guess_out(cfg, info, build_dir):
     if course and lesson.isdigit():
         return '%s_%02d课堂笔记.html' % (course, int(lesson))
     return '课堂笔记_合并版.html'
+
+
+def leftover_report(bdir, parts, keys):
+    """占位符没被替换时，点名「在哪个分段」+「该往 build.json 的哪一段补」。
+
+    原来只有一行 `未替换的占位符：['…']`——十来个键名堆在一起，既不知道在哪个
+    part 里，也不知道下一步该干什么。真实场景是**重开一讲老课**：
+    `scaffold --force` 按 v15.40 保留了手写分段，而手写分段用的是当年那套
+    按题命名的旧键（`IMG_A1487` / `SVG_BOARD` / `CODE_QUERY`），
+    新生成的 build.json 只声明新键（`IMG_01` / `SVG_<figure-id>`）。
+    于是 `finish`/`iterate` 直接死在这一步，报错又没给任何线索——
+    算法四第 12 讲（2026-12-06 建的）实测就是这样重不开的。
+    """
+    where = {}
+    for p in parts:
+        try:
+            text = read(os.path.join(bdir, p))
+        except OSError:
+            continue
+        for k in keys:
+            ph = '<!--__%s__-->' % k
+            if ph in text:
+                where.setdefault(k, []).append(p)
+
+    def advice(k):
+        if k.startswith('SPEC_'):
+            return ('题面卡没生成 → 先跑 gen_spec.py（它会写 .build/spec/<题号>.spec.html），'
+                    '或把占位符换成手写卡片')
+        if k.startswith('CODE_'):
+            return ('代码块没取到 → typ 里该题的 ```cpp 是否还在；'
+                    '或在 build.json 的 snippets 段补一条 %s' % k)
+        if k.startswith('IMG_'):
+            return ('板书图没取到 → build.json 的 images 段补映射（新骨架用 IMG_01 这类序号键，'
+                    '旧分段里的 IMG_A1234 是旧键名：改名或在 images 里补一条）')
+        if k.startswith('SVG_'):
+            return ('图件没取到 → build.json 的 svg 段补映射，值取 .build/svg/ 里的 figure id'
+                    '（旧分段里的 SVG_BOARD 这类缩写键已废弃）')
+        return 'build.json 里没有这个键，补到 snippets 段或在分段里改名'
+
+    lines = ['这些占位符一直没被替换，构建停下（分段里的内容会原样漏进页面）：']
+    for k in keys:
+        lines.append('  · %-34s 在 %s' % (k, '、'.join(where.get(k, ['（未在 parts 找到）']))))
+        lines.append('      → %s' % advice(k))
+    if any(k.startswith(('IMG_', 'SVG_')) and ('_' in k[4:]) for k in keys):
+        lines.append('\n手写分段与 build.json 键名对不上时，两条路：'
+                     '\n  ① 把分段里的旧键改成新键（IMG_A1487 → IMG_01，SVG_BOARD → SVG_<figure-id>）；'
+                     '\n  ② 在 build.json 里补旧键的映射（值同样指向 img/ 里的文件名或 .build/svg 的 id）。')
+    return '\n'.join(lines)
 
 
 def main():
@@ -474,9 +527,9 @@ def main():
             cache_dir=os.path.join(bdir, '.cache', 'img')))
 
     # ---- 5) 兜底 ----
-    left = re.findall(r'<!--__[A-Z0-9_]+__-->', page)
+    left = re.findall(r'<!--__([A-Z0-9_]+)__-->', page)
     if left:
-        sys.exit('未替换的占位符：%s' % sorted(set(left)))
+        sys.exit(leftover_report(bdir, cfg['parts'], sorted(set(left))))
     if cfg.get('shell'):
         # 骨架启用时，标题必须已经从 typ 生成过，不能还留着手写的旧标题
         if '<title>' in page and '<!--__TITLE__-->' in page:

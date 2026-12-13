@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<title>对比度反向用例：深底深字</title>
+<style>
+  .page{max-width:600px;margin:0 auto;font:14px/1.7 system-ui,sans-serif}
+  figure.dv{border:1px solid #ccc;border-radius:10px;padding:10px;margin:12px 0}
+  pre{background:#101820;color:#1a2430;padding:10px;border-radius:8px;margin:0}
+</style></head><body><div class="page">
+
+<!-- 这条判据（图件字/底对比度 ≥ 2）修过一次「算错」：底色按 alpha 合成，
+     而不是「第一个 alpha>0.05 的当实色」。修完必须证明它**仍然会红**——
+     这份夹具就是深底 + 深字，肉眼看确实是整段读不出的那种。 -->
+<section class="mod" id="a0001">
+  <figure class="dv" data-visual-id="dark-on-dark">
+    <pre>int dp[N][2];  // 这一行在深底上几乎看不见：对比度约 1.2</pre>
+  </figure>
+</section>
+
+</div></body></html>
