@@ -1310,6 +1310,34 @@ def pair_cases():
     return 1 if bad else 0
 
 
+def zoom_cases():
+    """`verify.viewer_copies()` 的反向用例（v15.58）。
+
+    为什么要数「注入了几份查看器」：往一份**已经有查看器**的页面里再注一次，
+    `verify` 那一组照样全绿，而真实双击不缩放（实测：`bz-view` 5→10 份，
+    `scale` 仍 1.00，直接派发 dblclick 却正常 2.4）。**判据绿、学生点不开**。
+    """
+    import verify as vf
+
+    one = ("var imgs = document.querySelectorAll('img.board-img'); zoombind(imgs);")
+    zoom_html = open(os.path.join(os.path.dirname(HERE), 'assets', 'zoom.html'),
+                     encoding='utf-8').read()
+    cases = [
+        ('没有查看器 → 0 份', vf.viewer_copies('<p>nothing</p>') == 0),
+        ('一份 → 1', vf.viewer_copies(one) == 1),
+        ('叠两份 → 2（要判红的就是它）', vf.viewer_copies(one + '\n' + one) == 2),
+        ('真实注入件数出来是一份', vf.viewer_copies(zoom_html) == 1),
+        # 决定「红不红」的那一行：必须能单独调，改回旧写法用例才会红。
+        ('0 / 1 份不报', vf.viewer_problem(0) == '' and vf.viewer_problem(1) == ''),
+        ('2 份要报，且写明几份', '2 份' in vf.viewer_problem(2)),
+    ]
+    bad = [n for n, ok in cases if not ok]
+    print('=== 查看器份数用例（%d 条）===' % len(cases))
+    for n, ok in cases:
+        print('  %-34s %s' % (n, '✓' if ok else '✗'))
+    return 1 if bad else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -1747,7 +1775,7 @@ def main():
         if max(prefill_cases(), qtag_cases(), marks_cases(),
                build_state_cases(), carry_cases(), recap_cases(),
                typ_cases(), esc_cases(), code_pick_cases(), balance_cases(), body_cases(),
-               verdict_cases(), pair_cases(), title_cases()):
+               verdict_cases(), pair_cases(), title_cases(), zoom_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 

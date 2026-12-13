@@ -96,6 +96,28 @@ def ac_code(card, src):
     return best, any(t.rstrip() == src.rstrip() for t in cands)
 
 
+_ZOOM_MARK = "querySelectorAll('img.board-img')"
+
+
+def viewer_copies(scripts_text):
+    """页面脚本里注入了**几份**板书查看器。
+
+    为什么按这一句数：`assets/zoom.html` 的 script 开头就是
+    `var imgs = document.querySelectorAll('img.board-img')`——一次注入一份。
+    数 `.bz-view` 会混进 CSS 规则与运行时字符串，数出来的 5 不代表五份。
+    """
+    return scripts_text.count(_ZOOM_MARK)
+
+
+def viewer_problem(n):
+    """查看器份数 → 这条判据要说的话（`''` = 没问题）。
+
+    拆成函数是为了能反向测试：判据本身写死在 `main()` 里时，改回旧写法
+    没有任何用例会变红（v15.55 踩过一次）。决定「红不红」的那一行必须是可调用的。
+    """
+    return '' if n <= 1 else '脚本里注入了 %d 份（叠在一起会互相挡住，双击不缩放）' % n
+
+
 _TITLE_SEP = ('·', '•', '|', '—', '–', '-', '：', ':', '（', '(')
 
 
@@ -531,11 +553,18 @@ def main():
     if soup.select('img.board-img'):
         # 不能找 `.bz` 元素：查看器是**运行时**才建出来的，静态 DOM 里没有它。
         # 只能查「样式里定义了 .bz-view」+「脚本里绑了 img.board-img」这一对。
-        zoom = ('.bz-view' in all_css and
-                'img.board-img' in ''.join(s.get_text() for s in soup.find_all('script')))
+        scripts = ''.join(s.get_text() for s in soup.find_all('script'))
+        zoom = ('.bz-view' in all_css and 'img.board-img' in scripts)
         need(zoom, '板书图可放大（注入件在）' +
              ('' if zoom else ' → 缺 .bz 查看器：build.py 没注入 assets/zoom.html，'
                               '重新 build 即可'))
+        # 查看器只该有一份（v15.58）。往一份**已经有查看器**的页面里再注一次，
+        # `bz-view` 从一份变两份：`verify` 这一组照样全绿（样式和绑定都还在），
+        # 而真实用户点上去是不动的——事件落在先被 `querySelector` 命中的那份上，
+        # 它可能是旧实现。**判据绿、学生点不开**，比多一条红更糟。
+        n_view = viewer_copies(scripts)
+        _vprob = viewer_problem(n_view)
+        need(not _vprob, '查看器只一份' + ('' if not _vprob else ' → ' + _vprob))
 
     # 5g) 微信「文件预览」兼容（v15.37）。
     #     微信直接打开 .html 附件时不是完整浏览器：**多个 <style> 块**、

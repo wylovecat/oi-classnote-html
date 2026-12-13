@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.57",
+  "version": "2.9.58",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -92,6 +92,16 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.58",
+      "notes": [
+        "上一轮把「往已有查看器的页面再注一份 zoom.html」的危害写进了 references/pitfalls.md，但判据没动：verify 的 5f 组只查「样式里定义了 .bz-view」+「脚本里绑了 img.board-img」这一对，两份叠加两份都满足，于是 bz-view 5→10 而 verify 全绿，学生真实双击不缩放（scale 仍 1.00，直接派发 dblclick 却正常 2.40）——判据绿、学生点不开，比多一条红更糟",
+        "新增 verify.viewer_copies(scripts_text) / viewer_problem(n) 与判据「查看器只一份」（n<=1 过，≥2 报「脚本里注入了 N 份（叠在一起会互相挡住，双击不缩放）」）。数的是注入件特征行 querySelectorAll('img.board-img')，不是 .bz-view——后者混着 CSS 规则、注释与运行时字符串，5 处字样只对应一份注入件",
+        "拆成可调用函数而不是写死在 main() 里：v15.55 踩过一次，判据固定在 main() 时反向用例只能测到辅助函数，把「红不红」那行改回旧写法没有任何用例会变红",
+        "反向用例 +6（自检现在 15 组 110 条）：0 份 / 1 份 / 叠两份 / 真实注入件算一份 / 0-1 不报 / 2 份要报且写明份数。不改源文件的证明：运行时把 viewer_problem 换成 lambda n: ''，「2 份要报」立刻红、其余 5 条仍绿",
+        "端到端实证用真实页面而非夹具：.probe-算法六-12-修好.html（1 份）全部通过；同一份再注一次 zoom.html（2 份）立刻红并点名份数。误报核查：成品审计 23 份仍是 ✓20 / ~先bootstrap 1 / ⚠旧布局 2，跨讲次自检 90 讲仍 56 项提示 rc=0，零新增"
+      ]
+    },
     {
       "version": "2.9.57",
       "notes": [
