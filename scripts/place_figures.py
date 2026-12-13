@@ -82,7 +82,16 @@ def auto_map(root, cfg, theory_to_knowledge=True):
     import gen_brief
     import typ_skeleton
 
-    typ = read(os.path.join(root, '课堂笔记.typ'))
+    # 这一讲的 typ 名字不一定是 `课堂笔记.typ`（算法七第 10 讲叫
+    # `算法七_10笔记.typ`）：先看 `.build/build.json` 的 `typ` 键，它记的就是这件事。
+    typ_name = '课堂笔记.typ'
+    cfg_p = os.path.join(root, '.build', 'build.json')
+    if os.path.exists(cfg_p):
+        try:
+            typ_name = json.loads(read(cfg_p)).get('typ') or typ_name
+        except ValueError:
+            pass
+    typ = read(os.path.join(root, typ_name))
     questions = typ_skeleton.parse(typ)['questions']
     recaps = sorted(glob.glob(os.path.join(root, '.recap', '*.html')))
     if not recaps:

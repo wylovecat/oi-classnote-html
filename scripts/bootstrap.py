@@ -35,6 +35,19 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _typ_of(root):
+    """这一讲的 typ 路径：优先 `课堂笔记.typ`，否则同目录的 `*笔记*.typ`。
+
+    v15.45 实测：算法七第 10 讲的 typ 叫 `算法七_10笔记.typ`（当年手写页面
+    就是这么命名的），写死 `课堂笔记.typ` 会让「接手已有成品」在第 0 步就失败。
+    """
+    p = os.path.join(root, '课堂笔记.typ')
+    if os.path.exists(p):
+        return p
+    c = sorted(glob.glob(os.path.join(root, '*笔记*.typ')))
+    return c[0] if c else p
 PY = sys.executable
 
 try:
@@ -227,7 +240,7 @@ def main():
         sys.path.insert(0, HERE)
         import typ_skeleton as _ts
         qids = [q for q, _, _ in _ts.parse(
-            open(os.path.join(root, '课堂笔记.typ'), encoding='utf-8').read())
+            open(_typ_of(root), encoding='utf-8').read())
             ['questions']]
     except Exception:                          # noqa: BLE001
         qids = []
@@ -252,7 +265,7 @@ def main():
     try:
         sys.path.insert(0, HERE)
         import typst_html as _th
-        pre = _th.parse_lesson(open(os.path.join(root, '课堂笔记.typ'),
+        pre = _th.parse_lesson(open(_typ_of(root),
                                     encoding='utf-8').read())
         fixed = []
         for q, v in pre.items():
@@ -331,7 +344,7 @@ def main():
     try:
         sys.path.insert(0, HERE)
         import typst_html as _th
-        pre = _th.parse_lesson(open(os.path.join(root, '课堂笔记.typ'),
+        pre = _th.parse_lesson(open(_typ_of(root),
                                     encoding='utf-8').read())
         chars = sum(len(re.sub(r'<[^>]+>', '', v['purpose'] + v['body']))
                     for v in pre.values())

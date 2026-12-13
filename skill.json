@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.44",
+  "version": "2.9.45",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -90,6 +90,18 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.45",
+      "notes": [
+        "课堂笔记.typ 被写死在 5 个地方，而「接手已有成品」的讲次里 typ 常被改过名（算法七第 10 讲叫 算法七_10笔记.typ）：scaffold 读 typ 并写 build.json 的 typ、bootstrap 三处读 typ、place_figures 自动归位、gen_brief —— 全部在第一步报「找不到 课堂笔记.typ」",
+        "而 .build/build.json 本来就有 typ 键（v15.34 加的就是为这件事），只是链路前半段没读它。统一成三步：build.json 的 typ → 课堂笔记.typ → 同目录 *笔记*.typ；scaffold 写配置时按真实文件名写",
+        "副本实测算法七第 10 讲完整链路（真实讲次目录未动）：qq_recap 抓到纪要 57.7 KB（链接仍有效）→ bootstrap --force 全绿（figures 31 / specs 2 / figure.css / scaffold / place）→ iterate：build TODO 0、题卡 4 张、讲透档 4/4 → verify 只剩 1 项「正文无字面 TODO」5 处（TODO 标签 ×3、TODO 一句话概括这一段讲什么）",
+        "接手前后对比：旧页面 11185 字符 / TODO 0；接手重建 10017 字符 / TODO 5。差的就是 PART 副标题、段落小标题这类只存在于页面里的短文本——它们归 overrides.json 管（qtag / PART 副标题 / 图注 / 首屏 sub / 摘要），但目前没有「从旧页面提取一遍」的入口",
+        "算法六第 12 讲：gen_typ_body --apply 写回 0 题（旧分段是 v14 之前的排法，它认的是 part*.html 里的题卡结构）→ 那 2600 字只能人工搬，工具帮不上",
+        "结论：结构问题（.build 形态、typ 文件名、变量桥接）修一次全部受益；内容问题（正文只在旧页面里）每讲都得单独搬，没有通用解",
+        "反向测试 +2（累计 32 条）：改过名的 typ 能认出来、两个都在时优先 课堂笔记.typ，scaffold.typ_path_of 与 bootstrap._typ_of 各验一次"
+      ]
+    },
     {
       "version": "2.9.44",
       "notes": [

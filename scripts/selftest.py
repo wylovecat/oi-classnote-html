@@ -775,6 +775,21 @@ def build_state_cases():
         cases.append(('scaffold 对旧 schema 拒绝', rc != 0 and 'v14 之前的布局' in out))
         rc, out = run('scaffold.py', nojson, '--dry-run')
         cases.append(('scaffold 对没有 build.json 拒绝', rc != 0 and 'v14 之前的布局' in out))
+
+        # typ 文件名：算法七第 10 讲的叫 `算法七_10笔记.typ`，写死 `课堂笔记.typ`
+        # 会让「接手已有成品」在第一步就失败。两个入口各验一次。
+        import bootstrap as _bs
+        import scaffold as _sc
+        alt = os.path.join(tmp, 'alt-typ')
+        os.makedirs(alt)
+        io.open(os.path.join(alt, '算法七_10笔记.typ'), 'w', encoding='utf-8').close()
+        cases.append(('改过名的 typ 能认出来',
+                      os.path.basename(_sc.typ_path_of(alt)) == '算法七_10笔记.typ'
+                      and os.path.basename(_bs._typ_of(alt)) == '算法七_10笔记.typ'))
+        io.open(os.path.join(alt, '课堂笔记.typ'), 'w', encoding='utf-8').close()
+        cases.append(('两个都在时优先 课堂笔记.typ',
+                      os.path.basename(_sc.typ_path_of(alt)) == '课堂笔记.typ'
+                      and os.path.basename(_bs._typ_of(alt)) == '课堂笔记.typ'))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

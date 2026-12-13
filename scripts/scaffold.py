@@ -580,8 +580,24 @@ def derive_toc(info, questions):
     return before, after, skip
 
 
+def typ_path_of(root):
+    """这一讲的 typ：优先 `课堂笔记.typ`，否则取同目录 `*笔记*.typ`。
+
+    为什么不能写死 `课堂笔记.typ`（v15.45 实测）：算法七第 10 讲的 typ 叫
+    `算法七_10笔记.typ`（当年手写页面时就是这么命名的），于是「已有成品、
+    没有 .build」的接手路径在第一步就 `找不到 …\\课堂笔记.typ`——
+    而 `.build/build.json` 里本来就有 `typ` 键专门记这件事。
+    取不到时仍返回默认路径，让后面的报错保持原来的点名方式。
+    """
+    p = os.path.join(root, '课堂笔记.typ')
+    if os.path.exists(p):
+        return p
+    c = sorted(glob.glob(os.path.join(root, '*笔记*.typ')))
+    return c[0] if c else p
+
+
 def build_json(info, figs, questions, spec_ids, cfg_path, shell_text,
-               sh_sub='', sh_desc='', old=None):
+               sh_sub='', sh_desc='', old=None, typ_name='课堂笔记.typ'):
     title = info.get('title') or ''
     course = info.get('course') or ''
     m = re.match(r'^(第\s*\d+\s*讲)\s*[·:： ]?\s*(.*)$', title)
@@ -624,7 +640,7 @@ def build_json(info, figs, questions, spec_ids, cfg_path, shell_text,
     if glyph_svg:
         shell['glyph_svg'] = glyph_svg
     return {
-        'typ': '课堂笔记.typ',
+        'typ': typ_name,
         'img_dir': 'img',
         'out': '',
         'spec_dir': 'spec',
@@ -733,9 +749,9 @@ def main():
             ov = json.loads(read(ov_path))
         except ValueError:
             print('! overrides.json 不是合法 JSON，忽略：%s' % ov_path)
-    typ_path = os.path.join(root, '课堂笔记.typ')
+    typ_path = typ_path_of(root)
     if not os.path.exists(typ_path):
-        sys.exit('找不到 %s' % typ_path)
+        sys.exit('找不到 %s（也没有别的 *笔记*.typ）' % typ_path)
     info = typ_skeleton.parse(read(typ_path))
     # v14：教师 typ 里已经写好的「思路 / 易错点」直接预填，人不再重打一遍。
     # 这是「完善笔记」从 20+ 分钟压到 10 分钟内的主要一步（见 brief 的说明）。
@@ -1003,7 +1019,8 @@ def main():
         except ValueError:
             old_cfg = {}
     cfg = build_json(info, figs, questions, spec_ids, cfg_path, read(typ_path),
-                     sh_sub, sh_desc, old=old_cfg)
+                     sh_sub, sh_desc, old=old_cfg,
+                     typ_name=os.path.basename(typ_path))
     cfg['parts'] = ['template.html'] + ['part%d.html' % (i + 2)
                                         for i in range(len(chunks))]
 
