@@ -1295,6 +1295,11 @@ def verdict_cases():
          == ('· 已被同目录新产物取代', False)),
         ('可交付：不动也不计数',
          f('✓ 可交付', 'ok', [], []) == ('✓ 可交付', False)),
+        # 没跑浏览器层时的那句话：`✓ 可交付` 不含「页面点得开吗」。
+        ('跑过浏览器层就不提醒', browser_note(True, 23) == ''),
+        ('没跑浏览器层要提醒，并说明代价',
+         '--browser' in browser_note(False, 23) and '分钟' in browser_note(False, 23)),
+        ('没有成品就不提醒', browser_note(False, 0) == ''),
         # `_why()`：结论里别只写一条红判据——少写的那一条会变成别人的行动。
         ('无红判据 → 空串', _why([]) == ''),
         ('一条 → 原样', _why(['样式块唯一（微信预览）']) == '样式块唯一（微信预览）'),
@@ -1590,6 +1595,21 @@ def verify_verdict(html_path, typ_path):
     return r.returncode, real, stale
 
 
+def browser_note(ran, n_pages):
+    """审计没跑浏览器层时该说的话（`''` = 不用提醒）。
+
+    为什么必须说：审计里的 `✓ 可交付` 是「静态结构 + 内容」的结论，**不含**
+    「页面点得开吗」。实测 23 份里浏览器层 21 份通过、2 份红，而那两份的红
+    恰好就是缺查看器（静态那边也红）。不提醒的话，人会把这个 ✓ 当成
+    「已经验证可用」——这跟「判据绿、学生点不开」是同一类误读。
+    """
+    if ran or not n_pages:
+        return ''
+    mins = max(1, int(round(n_pages * 5 / 60.0)))
+    return ('  浏览器层没跑：以上只验了静态结构与内容。加 --browser（约 %d 分钟）'
+            '可确认每份真能打开、板书图点得开、页面脚本不报错' % mins)
+
+
 def _why(names, width=76, most=2):
     """把红判据名压成审计结论里的一句：**最多两条**，超了写明还有几条。
 
@@ -1870,6 +1890,10 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
         print('  浏览器层：%d 份通过 / %d 份红（含静态已红的）'
               % (sum(1 for v in br.values() if v[0] == 0), len(br) - sum(
                   1 for v in br.values() if v[0] == 0)))
+    else:
+        _note = browser_note(False, len(results))
+        if _note:
+            print(_note)
     if bootstrap_needed:
         print('  ~ 这些只有成品、没有 .build，得先接手（不是「重跑 build」）：')
         # 按「有没有纪要」分流点名（v15.59）：.recap 空的一讲（算法七 10 就是）
