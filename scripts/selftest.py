@@ -76,6 +76,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import typ_skeleton  # noqa: E402
 import typst_html    # noqa: E402 —— --scan 要看预填覆盖
+import _typfile      # noqa: E402 —— 「这一讲的 typ 叫什么」只认这一份实现
 
 try:                                   # Windows 控制台默认 GBK：print("✓") 会把整条判据带崩
     import _console; _console.utf8()    # noqa: E402 —— 见 _console.py 的说明
@@ -219,14 +220,45 @@ def check_typ(typ_path, lesson_dir, label):
 
 
 def _built_htmls(lesson_dir):
-    """课次目录下已构建的产物 HTML（排除纪要、排除 .build 里的临时件）。"""
-    out = []
+    """课次目录下的产物 HTML，返回 (课堂笔记产物, 其它产物)。
+
+    为什么要按「笔记」这个词分两类：讲次目录里还躺着 `互动讲义`、`题目解析`
+    这类**别的产物**，它们与 `课堂笔记` 不是一种东西——`verify` 的判据
+    （PART 数、题号顺序、题卡三件套、板书图）对它们本就不成立。实测：
+    周五算法四第 11 讲的 `算法四_11讲_互动讲义.html` 拿去和本讲 typ 比，
+    报出「PART 数 0」+「A0612/A0816/A0618 卡片缺失」，可它压根不是题卡式页面；
+    周五/一对一/1211 的 `题目解析.html` 同理。把这类噪声写成「历史产物没跟上判据」，
+    只会教人忽略 FAIL —— 这比不报更糟。
+
+    纪要 / 课堂总结是**输入**，两份都不算产物，也不列进「其它」。
+
+    `其它产物` 要回传、要打印：**跳过不等于装作没有**。少了这句，
+    将来真有一份叫 `第12讲.html` 的笔记产物就会无声退出验厂。
+    """
+    notes, others = [], []
     for p in glob.glob(os.path.join(lesson_dir, '*.html')):
         name = os.path.basename(p)
         if '纪要' in name or '总结' in name:
             continue
-        out.append(p)
-    return out
+        (notes if '笔记' in name else others).append(p)
+    return notes, others
+
+
+def _is_canon_typ(lesson_dir, typ):
+    """`typ` 是不是这一讲的正规 typ（答案只认 `_typfile.typ_of`）。
+
+    为什么要问：一个目录里放两份 `*笔记*.typ` 是常态（`课堂笔记.typ` +
+    当年手写页面时留下的 `算法X_NN笔记.typ`），而跨讲次自检是按 glob 出的
+    每份 typ 各跑一遍产物。于是**好产物被拿去跟别人的 typ 比**：实测
+    周日/1330算法五/11 的页面题名「Floyd 算法」对 `算法五_11笔记.typ`
+    报 ✗（那份写的是「【模板】Floyd 算法」），而它对 `课堂笔记.typ` 是全绿的。
+    """
+    try:
+        canon = _typfile.typ_of(lesson_dir)
+    except OSError:
+        return True
+    return (os.path.normcase(os.path.abspath(canon))
+            == os.path.normcase(os.path.abspath(typ)))
 
 
 # 「题卡正文过薄」的阈值。**这是实测校准出来的，不是拍的**：
@@ -1191,6 +1223,55 @@ def verdict_cases():
     return 1 if bad else 0
 
 
+def pair_cases():
+    """`_built_htmls()` / `_is_canon_typ()` 的反向用例（v15.54）。
+
+    这两条都是「诊断指错了对象」，代价不是漏报而是**假红**：一份好产物被拿去
+    跟别人的 typ 比，或者被当成题卡式页面验，于是报出一堆不成立的红。
+    假红多了，FAIL 就变成背景噪声——那和没有判据是一样的。
+
+    四件事各有反向：课堂笔记产物选得对、纪要/总结不入选、
+    别的产物归到「其它」而不是装作没有、正规 typ 只认 `_typfile.typ_of`。
+    """
+    d = tempfile.mkdtemp(prefix='oi-pair-')
+    try:
+        for name in ('课堂笔记.typ', '算法X_1笔记.typ', '课堂笔记.html',
+                     '第12讲 倍增_课堂笔记.html', '算法X_1讲_互动讲义.html',
+                     '第12讲_课堂纪要.html', '课堂总结.html', '题目解析.html'):
+            io.open(os.path.join(d, name), 'w', encoding='utf-8').write('x')
+        notes, others = _built_htmls(d)
+        n_notes = sorted(os.path.basename(p) for p in notes)
+        n_others = sorted(os.path.basename(p) for p in others)
+        cases = [
+            ('课堂笔记产物两份都选上',
+             n_notes == ['第12讲 倍增_课堂笔记.html', '课堂笔记.html']),
+            ('纪要 / 总结不算产物',
+             not any('纪要' in x or '总结' in x for x in n_notes + n_others)),
+            ('别的产物归到「其它」（不是装作没有）',
+             n_others == ['算法X_1讲_互动讲义.html', '题目解析.html']),
+            ('正规 typ = 课堂笔记.typ', _is_canon_typ(d, os.path.join(d, '课堂笔记.typ'))),
+            ('旧名那份不算正规', not _is_canon_typ(d, os.path.join(d, '算法X_1笔记.typ'))),
+        ]
+        # build.json 点名旧名之后，正规 typ 要跟着换——这是 `typ_of` 的权威来源
+        os.makedirs(os.path.join(d, '.build'))
+        io.open(os.path.join(d, '.build', 'build.json'), 'w', encoding='utf-8').write(
+            '{"typ": "算法X_1笔记.typ"}')
+        cases += [
+            ('build.json 点了名就以它为准',
+             _is_canon_typ(d, os.path.join(d, '算法X_1笔记.typ'))),
+            ('原先那份随之不再是正规 typ',
+             not _is_canon_typ(d, os.path.join(d, '课堂笔记.typ'))),
+        ]
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+    bad = [n for n, ok in cases if not ok]
+    print('=== 产物配对用例（%d 条）===' % len(cases))
+    for n, ok in cases:
+        print('  %-34s %s' % (n, '✓' if ok else '✗'))
+    return 1 if bad else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -1279,11 +1360,15 @@ def _with_real(verdict, bname, real, b_real):
 
 
 def _sibling_typ(lesson_dir):
-    p = os.path.join(lesson_dir, '课堂笔记.typ')
-    if os.path.exists(p):
-        return p
-    c = sorted(glob.glob(os.path.join(lesson_dir, '*笔记*.typ')))
-    return c[0] if c else None
+    """→ 这一讲的 typ（转调 `_typfile.typ_of`，不再自己实现一遍）。
+
+    原来这里写的是「`课堂笔记.typ` → `*笔记*.typ` 的第一个」，和 v15.49 收好的
+    `typ_of` 差了两处：不看 `.build/build.json` 里记的 `typ`，也不排名字带
+    「模板」的那份（`课堂笔记模板.typ` 会让整讲预填 0 字）。同一件事有两份答案，
+    迟早分叉——这里直接不复述。
+    """
+    p = _typfile.typ_of(lesson_dir)
+    return p if os.path.exists(p) else None
 
 
 def _build_state(lesson_dir):
@@ -1599,7 +1684,7 @@ def main():
         if max(prefill_cases(), qtag_cases(), marks_cases(),
                build_state_cases(), carry_cases(), recap_cases(),
                typ_cases(), esc_cases(), code_pick_cases(), balance_cases(), body_cases(),
-               verdict_cases()):
+               verdict_cases(), pair_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 
@@ -1613,14 +1698,17 @@ def main():
     print('=== 跨讲次自检：%d 讲 ===' % len(typs))
 
     # ---- 第一遍：解析 typ（快，串行）+ 收集「产物 × typ」的 verify 任务 ----
-    plan = []                       # [(label, info, products)]
+    plan = []                       # [(label, info, products, others)]
     jobs = []                       # [(html, typ)]，与 plan 里的 products 顺序一致
     for typ in typs:
         lesson_dir = os.path.dirname(typ)
         label = os.path.relpath(lesson_dir, root).replace('\\', '/')
         info = check_typ(typ, lesson_dir, label)
-        products = [] if a.no_verify else _built_htmls(lesson_dir)
-        plan.append((label, info, products))
+        if a.no_verify or not _is_canon_typ(lesson_dir, typ):
+            products, others = [], []
+        else:
+            products, others = _built_htmls(lesson_dir)
+        plan.append((label, info, products, others))
         for h in products:
             jobs.append((h, typ))
 
@@ -1641,7 +1729,7 @@ def main():
     # ---- 第三遍：按原顺序落结果、逐讲打印 ----
     n_ok = 0
     ji = 0
-    for label, info, products in plan:
+    for label, info, products, others in plan:
         before = len(FAILS)
         for h in products:
             res = results.get(ji)
@@ -1653,11 +1741,12 @@ def main():
             ji += 1
         ok = len(FAILS) == before
         n_ok += ok
-        print('  %-28s %s  %d 题 / %d 图 / %d 代码%s'
+        print('  %-28s %s  %d 题 / %d 图 / %d 代码%s%s'
               % (label, '✓' if ok else '✗',
                  len(info['questions']), len(typ_skeleton.all_images(info)),
                  len(info['codes']),
-                 '' if not products else ' / 产物 %d 份' % len(products)))
+                 '' if not products else ' / 产物 %d 份' % len(products),
+                 '' if not others else ' / 另有 %d 份非笔记产物（未验）' % len(others)))
 
     print('\n' + '=' * 66)
     for w in WARNS:
