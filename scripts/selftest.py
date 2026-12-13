@@ -1243,6 +1243,16 @@ def verdict_cases():
          == ('· 已被同目录新产物取代', False)),
         ('可交付：不动也不计数',
          f('✓ 可交付', 'ok', [], []) == ('✓ 可交付', False)),
+        # `_why()`：结论里别只写一条红判据——少写的那一条会变成别人的行动。
+        ('无红判据 → 空串', _why([]) == ''),
+        ('一条 → 原样', _why(['样式块唯一（微信预览）']) == '样式块唯一（微信预览）'),
+        ('两条都给出来',
+         _why(['样式块唯一（微信预览）', '板书图可放大（注入件在）'])
+         == '样式块唯一（微信预览）；板书图可放大（注入件在）'),
+        ('超过两条 → 前两条 + 等 N 条',
+         _why(['甲', '乙', '丙', '丁']).endswith('等 4 条')
+         and _why(['甲', '乙', '丙', '丁']).startswith('甲；乙')),
+        ('宽度仍然卡住', len(_why(['长' * 40, '长' * 40], width=30)) <= 30),
     ]
     bad = [n for n, ok in cases if not ok]
     print('=== 审计分档用例（%d 条）===' % len(cases))
@@ -1354,6 +1364,24 @@ def verify_verdict(html_path, typ_path):
     stale = [n for n in names if any(m in n for m in OLD_BUILD_MARKS)]
     real = [n for n in names if n not in stale]
     return r.returncode, real, stale
+
+
+def _why(names, width=60, most=2):
+    """把红判据名压成审计结论里的一句：**最多两条**，超了写明还有几条。
+
+    为什么不是一条（v15.56）：每行只显示第一条红，人会拿它当整页结论。
+    实测两次栽在同一份文件上——算法六第 12 讲那一行写的是「⚠ v14 旧布局：
+    样式块唯一」，我据此认定「它连查看器都缺」，于是把 `zoom.html` 也注进去，
+    弄出两份查看器打架；其实它真正的缺陷只有「多一份 `<style>`」，
+    查看器是好的（浏览器层全过，双击 2.40）。**少写的那一条，会变成别人的行动。**
+    """
+    names = [n for n in names if n]
+    if not names:
+        return ''
+    s = '；'.join(names[:most])
+    if len(names) > most:
+        s += ' 等 %d 条' % len(names)
+    return s[:width]
 
 
 def _with_real(verdict, bname, real, b_real):
@@ -1573,7 +1601,7 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
             # 就是读 .build/build.json —— 直接 FileNotFoundError。
             # 但「能接手」还要有纪要：`.recap` 空时 bootstrap 自己也拒绝，
             # 所以这里再分一次，免得又给出一条跑不通的命令。
-            why = '；'.join((real + stale + b_real)[:1])[:44]
+            why = _why(real + stale + b_real, width=44)
             if _recap_ready(os.path.dirname(p)):
                 verdict, bucket, bname = ('~ 先 bootstrap 接手（没有 .build）%s'
                                           % ('：' + why if why else ''),
@@ -1586,7 +1614,7 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
             # 旧形态别再往下判红/绿：这类讲次的下一步是「别原地重建」，
             # 判据红在哪一层都改变不了这个结论——但**红判据的名字仍要露出来**，
             # 否则合计行会报「✗ 内容缺陷 0」而真缺陷就在结论里（见 `_with_real`）。
-            why = '；'.join((real + stale + b_real)[:1])[:60]
+            why = _why(real + stale + b_real, width=60)
             verdict, bucket, bname = ('⚠ v14 旧布局%s（不能原地重建）'
                                       % ('：' + why if why else ''), legacy, 'legacy')
         elif b_real and (stale or b_stale):
