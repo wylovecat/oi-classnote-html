@@ -51,6 +51,7 @@ PDF 降级为 `--pdf` 显式开启（有人确实要打印时才用）。
 """
 import argparse
 import glob
+import json
 import os
 import socket
 import subprocess
@@ -177,6 +178,28 @@ def run(step, cmd):
     return ok, r.stdout, r.stderr
 
 
+def typ_of(root):
+    """这一讲的 typ 路径：`.build/build.json` 的 `typ` → `课堂笔记.typ` → `*笔记*.typ`。
+
+    为什么不能写死（v15.47 实测）：算法七第 10 讲的 typ 叫 `算法七_10笔记.typ`，
+    而 `iterate` 有三处直接拼 `root/课堂笔记.typ`——verify 因此对着一个**不存在**
+    的 typ 跑，报出来的是一句进程内异常，看起来像「这页坏了」。
+    """
+    cfg_p = os.path.join(root, '.build', 'build.json')
+    if os.path.exists(cfg_p):
+        try:
+            name = json.loads(open(cfg_p, encoding='utf-8').read()).get('typ')
+        except ValueError:
+            name = None
+        if name:
+            return os.path.join(root, name)
+    p = os.path.join(root, '课堂笔记.typ')
+    if os.path.exists(p):
+        return p
+    cand = sorted(glob.glob(os.path.join(root, '*笔记*.typ')))
+    return cand[0] if cand else p
+
+
 def _inproc(step, script, argv, cmd=None, quiet=False):
     """在同一个解释器里跑 `script`，省掉 ~0.7 s 的进程创建。"""
     t0 = time.time()
@@ -200,8 +223,12 @@ def _inproc(step, script, argv, cmd=None, quiet=False):
         r = subprocess.run(cmd, capture_output=True, text=True,
                            encoding='utf-8', errors='replace')
         if not quiet:
-            print('%s %-22s %5.1fs（进程内异常，已退回子进程）'
-                  % ('✓' if r.returncode == 0 else '✗', step, time.time() - t0))
+            # 把原因打出来：这句以前只说「进程内异常」，看不出是脚本真崩了、
+            # 还是（更常见）参数指错了文件——改名讲次的 typ 就踩过这个坑。
+            why = (crashed or '').strip().splitlines()[-1:] or ['']
+            print('%s %-22s %5.1fs（进程内异常：%s → 已退回子进程）'
+                  % ('✓' if r.returncode == 0 else '✗', step, time.time() - t0,
+                     why[0].strip()[:90]))
         return r.returncode == 0, r.stdout, r.stderr
     ok = code == 0
     if not quiet:
@@ -215,7 +242,7 @@ def _questions(root):
     try:
         sys.path.insert(0, HERE)
         import typ_skeleton
-        typ = os.path.join(root, '课堂笔记.typ')
+        typ = typ_of(root)
         if not os.path.exists(typ):
             return []
         info = typ_skeleton.parse(open(typ, encoding='utf-8').read())
@@ -434,8 +461,7 @@ def main():
                 print('  %s' % ln.strip())
 
         ok, o, e = run('verify', [PY, os.path.join(HERE, 'verify.py'),
-                                  out_html, '--typ',
-                                  os.path.join(root, '课堂笔记.typ')])
+                                  out_html, '--typ', typ_of(root)])
         if not ok:
             print(o)
             if not a.keep_going:
@@ -597,7 +623,7 @@ def main():
             try:
                 sys.path.insert(0, HERE)
                 import typ_skeleton
-                info = typ_skeleton.parse(open(os.path.join(root, '课堂笔记.typ'),
+                info = typ_skeleton.parse(open(typ_of(root),
                                                encoding='utf-8').read())
                 expect = len(typ_skeleton.all_images(info))
             except Exception:

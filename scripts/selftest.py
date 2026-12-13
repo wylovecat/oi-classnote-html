@@ -790,6 +790,11 @@ def build_state_cases():
         cases.append(('两个都在时优先 课堂笔记.typ',
                       os.path.basename(_sc.typ_path_of(alt)) == '课堂笔记.typ'
                       and os.path.basename(_bs._typ_of(alt)) == '课堂笔记.typ'))
+        # iterate 自己也要认（它的 verify 步骤曾对着不存在的 typ 跑）
+        import iterate as _it
+        os.remove(os.path.join(alt, '课堂笔记.typ'))
+        cases.append(('iterate 也认改过名的 typ',
+                      os.path.basename(_it.typ_of(alt)) == '算法七_10笔记.typ'))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
