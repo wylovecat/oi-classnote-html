@@ -80,6 +80,7 @@ except Exception as _e:      # _deps 自己出问题时别把脚本一起带崩
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import _typfile  # noqa: E402 —— typ 文件名的唯一实现（v15.49）
 # ---- Chromium 定位：每个入口一份（skill 的纪律是「脚本可见」，不新增共享模块）----
 # 根因（2026-12 实测）：playwright 的 chromium.launch() 不读 OI_CHROME，也不按
 # PLAYWRIGHT_BROWSERS_PATH 里的非标准目录名找——它按**自己的版本号**拼
@@ -178,26 +179,15 @@ def run(step, cmd):
     return ok, r.stdout, r.stderr
 
 
-def typ_of(root):
+def typ_of(root, build_dir='.build'):
     """这一讲的 typ 路径：`.build/build.json` 的 `typ` → `课堂笔记.typ` → `*笔记*.typ`。
 
     为什么不能写死（v15.47 实测）：算法七第 10 讲的 typ 叫 `算法七_10笔记.typ`，
     而 `iterate` 有三处直接拼 `root/课堂笔记.typ`——verify 因此对着一个**不存在**
     的 typ 跑，报出来的是一句进程内异常，看起来像「这页坏了」。
+    实现只有一份：`_typfile.typ_of()`（v15.49）。
     """
-    cfg_p = os.path.join(root, '.build', 'build.json')
-    if os.path.exists(cfg_p):
-        try:
-            name = json.loads(open(cfg_p, encoding='utf-8').read()).get('typ')
-        except ValueError:
-            name = None
-        if name:
-            return os.path.join(root, name)
-    p = os.path.join(root, '课堂笔记.typ')
-    if os.path.exists(p):
-        return p
-    cand = sorted(glob.glob(os.path.join(root, '*笔记*.typ')))
-    return cand[0] if cand else p
+    return _typfile.typ_of(root, build_dir)
 
 
 def _inproc(step, script, argv, cmd=None, quiet=False):
@@ -297,7 +287,10 @@ def guess_out(root, cfg_path):
     if cfg.get('out'):
         return cfg['out']
     course = ''
-    typ = os.path.join(root, cfg.get('typ', '课堂笔记.typ'))
+    # 用 typ_of 而不是 `cfg.get('typ', '课堂笔记.typ')`：配置里没写 typ 时，
+    # 讲次的真实文件名可能是 `算法X_NN笔记.typ`；读不到 typ 就取不到 `course:`，
+    # 成品会退化成 `课堂笔记_合并版.html`——名字错了，交付物看着像草稿（v15.49）。
+    typ = typ_of(root)
     if os.path.exists(typ):
         import re
         m = re.search(r'course:\s*"([^"]+)"', open(typ, encoding='utf-8').read())

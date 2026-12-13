@@ -36,6 +36,8 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _typfile  # noqa: E402 —— typ 文件名的唯一实现（v15.49）
 
 
 def run(step, cmd, cwd, allow_fail=False):
@@ -64,8 +66,11 @@ def main():
     a = ap.parse_args()
 
     root = os.path.abspath(a.root)
-    if not os.path.exists(os.path.join(root, '课堂笔记.typ')):
-        sys.exit('找不到 %s/课堂笔记.typ' % root)
+    # 不能写死 `课堂笔记.typ`：算法七第 10 讲的那份叫 `算法七_10笔记.typ`，
+    # 写死会让收尾在第一步就「找不到」，而链上其它脚本都认得出来（v15.49）。
+    typ_path = _typfile.typ_of(root, a.build_dir)
+    if not os.path.exists(typ_path):
+        sys.exit('找不到 %s/课堂笔记.typ（同目录也没有 *笔记*.typ）' % root)
     if not os.path.exists(os.path.join(root, a.build_dir, 'build.json')):
         sys.exit('还没有 %s/build.json —— 先跑 bootstrap.py' % a.build_dir)
 
@@ -85,7 +90,7 @@ def main():
     typst = shutil.which('typst')
     typ_tmp = os.path.join(a.build_dir, '_typcheck.pdf')
     if typst:
-        steps.append(('编译', [typst, 'compile', '课堂笔记.typ', typ_tmp]))
+        steps.append(('编译', [typst, 'compile', os.path.basename(typ_path), typ_tmp]))
 
     if a.dry_run:
         print('会跑：')

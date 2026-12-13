@@ -373,9 +373,10 @@ def qtag_cases():
 def scan(root, pattern):
     """按文件名模式扫一批 typ，做**跨讲次体检**（v15.18）。
 
-    为什么需要它：`selftest --root` 只认 `课堂笔记.typ`，而老师的原始文件叫
-    `算法六_02笔记.typ`。想确认「解析器在全部历史讲次上都没退化」，以前只能
-    临时写脚本（v15.3 发现「18 份预填 0 字」就是这么发现的）。现在一条命令：
+    为什么需要它：`selftest --root` 曾经只认 `课堂笔记.typ`（v15.48 起默认已是
+    `*笔记*.typ`），而老师的原始文件叫 `算法六_02笔记.typ`。想确认「解析器在
+    全部历史讲次上都没退化」，以前只能临时写脚本（v15.3 发现「18 份预填 0 字」
+    就是这么发现的）。现在一条命令：
 
         python scripts/selftest.py --scan --root <笔记根>
 
@@ -887,6 +888,105 @@ def recap_cases():
     return 1 if bad else 0
 
 
+def typ_cases():
+    """「这一讲的 typ 叫什么」的反向用例（v15.49）。
+
+    同一件事本来有 8 份实现，其中 4 份写死 `课堂笔记.typ`（`finish`、
+    `gen_typ_back`、`set_warns`、`preflight`）。真实讲次里有的叫
+    `算法X_NN笔记.typ`，于是同一讲在不同入口得到相反结论：`bootstrap` 找得到、
+    `finish` 报「找不到」。这类判据的输出不是红绿，而是**下一步动作**，
+    所以除了验解析顺序，还要实际跑那四条命令——只 import 函数看不出它们
+    是否还用着自己那份写死实现。
+    """
+    import bootstrap as bs
+    import iterate as it
+    import scaffold as sc
+    import _typfile
+
+    tmp = tempfile.mkdtemp(prefix='cns-typ-')
+    cases = []
+    try:
+        def mk(name, typ_files=(), cfg=None):
+            d = os.path.join(tmp, name)
+            os.makedirs(d)
+            for n in typ_files:
+                io.open(os.path.join(d, n), 'w', encoding='utf-8').close()
+            if cfg is not None:
+                b = os.path.join(d, '.build')
+                os.makedirs(b)
+                with io.open(os.path.join(b, 'build.json'), 'w', encoding='utf-8') as f:
+                    f.write(json.dumps(cfg))
+            return d
+
+        def base(d):
+            return os.path.basename(_typfile.typ_of(d))
+
+        both = mk('both', ['课堂笔记.typ', '算法七_10笔记.typ'])
+        cases.append(('两个都在 → 课堂笔记.typ（现行命名优先）',
+                      base(both) == '课堂笔记.typ'))
+
+        renamed = mk('renamed', ['算法七_10笔记.typ'])
+        cases.append(('只有改过名的 → 四个入口都认得',
+                      base(renamed) == '算法七_10笔记.typ'
+                      and os.path.basename(sc.typ_path_of(renamed)) == '算法七_10笔记.typ'
+                      and os.path.basename(bs._typ_of(renamed)) == '算法七_10笔记.typ'
+                      and os.path.basename(it.typ_of(renamed)) == '算法七_10笔记.typ'))
+
+        # 反向证明「排掉模板」这条：不留神就会把 `课堂笔记模板.typ` 当成本讲真源，
+        # 而它是一份空白模板——整讲预填 0 字，且没有任何报错。
+        tmpl = mk('tmpl', ['课堂笔记模板.typ'])
+        cases.append(('只有模板 → 不认（退回默认名，让报错点名）',
+                      base(tmpl) == '课堂笔记.typ'
+                      and not os.path.exists(_typfile.typ_of(tmpl))))
+
+        cfg_alt = mk('cfg-alt', ['课堂笔记.typ', '算法七_10笔记.typ'],
+                     {'typ': '算法七_10笔记.typ'})
+        cases.append(('build.json 里的 typ 是权威', base(cfg_alt) == '算法七_10笔记.typ'))
+
+        # 改名之后 build.json 还写着旧名：这时按名字找回来的就是真源，
+        # 比「配置说 课堂笔记.typ，那我就报找不到」有用。
+        cfg_miss = mk('cfg-miss', ['算法七_10笔记.typ'], {'typ': '课堂笔记.typ'})
+        cases.append(('配置里的名字失效 → 继续按名字找',
+                      base(cfg_miss) == '算法七_10笔记.typ'))
+
+        empty = mk('empty')
+        cases.append(('什么都没有 → 返回 <root>/课堂笔记.typ',
+                      _typfile.typ_of(empty) == os.path.join(empty, '课堂笔记.typ')))
+
+        def run(script, d, *args):
+            r = subprocess.run(
+                [sys.executable, os.path.join(HERE, script), '--root', d] + list(args),
+                text=True, encoding='utf-8', errors='replace',
+                capture_output=True, timeout=300)
+            return r.returncode, (r.stdout or '') + (r.stderr or '')
+
+        lesson = mk('entry', ['算法七_10笔记.typ'],
+                    {'typ': '算法七_10笔记.typ', 'parts': ['p.html'],
+                     'css': [], 'js': 'a.js'})
+        rc, out = run('finish.py', lesson, '--dry-run')
+        cases.append(('finish --dry-run 在改过名的讲次上能过',
+                      rc == 0 and '找不到' not in out))
+        # 这两条不是在验「没材料时会不会报错」，而是验**报的是哪一个错**：
+        # 写死 typ 时它们停在「找不到 typ」，改对之后才轮到下一个真问题。
+        rc, out = run('gen_typ_back.py', lesson, '--dry-run')
+        cases.append(('gen_typ_back 越过 typ 那一关（停在没成品 HTML）',
+                      rc != 0 and '没找到成品 HTML' in out))
+        rc, out = run('set_warns.py', lesson, '--check')
+        cases.append(('set_warns 越过 typ 那一关（停在没分段）',
+                      rc != 0 and '没有 .build 分段' in out))
+        rc, out = run('preflight.py', lesson, '--fast', '--offline')
+        cases.append(('preflight 认得出改过名的 typ',
+                      '算法七_10笔记.typ' in out and '没有 `课堂笔记.typ`' not in out))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    bad = [n for n, ok in cases if not ok]
+    print('=== typ 文件名用例（%d 条）===' % len(cases))
+    for n, ok in cases:
+        print('  %-38s %s' % (n, '✓' if ok else '✗'))
+    return 1 if bad else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -1243,7 +1343,8 @@ def main():
             print('✗ 子进程编码判据未通过（先修 scripts/ 里的调用，再看下面的反向测试）')
             return lint_rc
         if max(prefill_cases(), qtag_cases(), marks_cases(),
-               build_state_cases(), carry_cases(), recap_cases()):
+               build_state_cases(), carry_cases(), recap_cases(),
+               typ_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 

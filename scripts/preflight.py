@@ -58,6 +58,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import typ_skeleton                                        # noqa: E402
 import typst_html                                          # noqa: E402
+import _typfile                                            # noqa: E402 —— typ 文件名（v15.49）
 
 try:                                                       # Windows 控制台是 GBK
     import _console; _console.utf8()                       # noqa: E402
@@ -398,7 +399,11 @@ def main():
     root = os.path.abspath(a.root)
     if not os.path.isdir(root):
         sys.exit('课次目录不存在：%s' % root)
-    typ_path = os.path.abspath(a.typ) if a.typ else os.path.join(root, '课堂笔记.typ')
+    # 默认按 `build.json` 的 typ → `课堂笔记.typ` → `*笔记*.typ` 找（v15.49）。
+    # 写死 `课堂笔记.typ` 时，叫 `算法X_NN笔记.typ` 的讲次会被预检报成「没有 typ」，
+    # 而 bootstrap/scaffold/iterate 都认得出来——同一讲两套结论。
+    typ_path = (os.path.abspath(a.typ) if a.typ
+                else _typfile.typ_of(root))
 
     print('=== oi-classnote-html 开讲前预检 ===')
     print('课次  %s' % root)

@@ -65,19 +65,17 @@ def recap_mismatch(typ_text, recap_text):
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _typfile  # noqa: E402 —— typ 文件名的唯一实现（v15.49）
 
 
-def _typ_of(root):
-    """这一讲的 typ 路径：优先 `课堂笔记.typ`，否则同目录的 `*笔记*.typ`。
+def _typ_of(root, build_dir='.build'):
+    """这一讲的 typ 路径（v15.45 起不再写死；v15.49 起与其它脚本同一实现）。
 
     v15.45 实测：算法七第 10 讲的 typ 叫 `算法七_10笔记.typ`（当年手写页面
     就是这么命名的），写死 `课堂笔记.typ` 会让「接手已有成品」在第 0 步就失败。
     """
-    p = os.path.join(root, '课堂笔记.typ')
-    if os.path.exists(p):
-        return p
-    c = sorted(glob.glob(os.path.join(root, '*笔记*.typ')))
-    return c[0] if c else p
+    return _typfile.typ_of(root, build_dir)
 PY = sys.executable
 
 try:

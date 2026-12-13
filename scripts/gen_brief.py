@@ -37,6 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import typ_skeleton        # noqa: E402
 import typst_html          # noqa: E402
+import _typfile            # noqa: E402 —— typ 文件名的唯一实现（v15.49）
 import gen_plan            # noqa: E402
 
 try:
@@ -436,22 +437,9 @@ def main():
     root = os.path.abspath(a.root)
     bdir = os.path.join(root, a.build_dir)
     # typ 的名字不一定是 `课堂笔记.typ`：`.build/build.json` 的 `typ` 键才是权威
-    # （算法七第 10 讲的叫 `算法七_10笔记.typ`）。没有配置时才退回按名字找。
-    typ_name = None
-    cfg_p = os.path.join(bdir, 'build.json')
-    if os.path.exists(cfg_p):
-        try:
-            typ_name = json.loads(open(cfg_p, encoding='utf-8').read()).get('typ')
-        except ValueError:
-            typ_name = None
-    if typ_name:
-        typ_path = os.path.join(root, typ_name)
-    else:
-        typ_path = os.path.join(root, '课堂笔记.typ')
-        if not os.path.exists(typ_path):
-            cand = sorted(glob.glob(os.path.join(root, '*笔记*.typ')))
-            if cand:
-                typ_path = cand[0]
+    # （算法七第 10 讲的叫 `算法七_10笔记.typ`）。这一段原本是本脚本自己的一份实现，
+    # v15.49 起与其它 7 个入口共用 `_typfile.typ_of()`，免得口径再走岔。
+    typ_path = _typfile.typ_of(root, a.build_dir)
     if not os.path.exists(typ_path):
         sys.exit('找不到 %s（.build/build.json 没有 typ，同目录也没有 *笔记*.typ）'
                  % typ_path)

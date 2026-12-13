@@ -62,6 +62,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import typ_skeleton  # noqa: E402
+import _typfile  # noqa: E402 —— typ 文件名的唯一实现（v15.49）
 import gen_plan  # noqa: E402
 import typst_html  # noqa: E402  —— v14：把 typ 的「思路分析」预填进题卡
 
@@ -581,19 +582,16 @@ def derive_toc(info, questions):
 
 
 def typ_path_of(root):
-    """这一讲的 typ：优先 `课堂笔记.typ`，否则取同目录 `*笔记*.typ`。
+    """这一讲的 typ：`build.json` 的 `typ` → `课堂笔记.typ` → `*笔记*.typ`（排掉模板）。
 
     为什么不能写死 `课堂笔记.typ`（v15.45 实测）：算法七第 10 讲的 typ 叫
     `算法七_10笔记.typ`（当年手写页面时就是这么命名的），于是「已有成品、
     没有 .build」的接手路径在第一步就 `找不到 …\\课堂笔记.typ`——
     而 `.build/build.json` 里本来就有 `typ` 键专门记这件事。
     取不到时仍返回默认路径，让后面的报错保持原来的点名方式。
+    实现只有一份：`_typfile.typ_of()`（v15.49 把 8 个脚本的口径收成一处）。
     """
-    p = os.path.join(root, '课堂笔记.typ')
-    if os.path.exists(p):
-        return p
-    c = sorted(glob.glob(os.path.join(root, '*笔记*.typ')))
-    return c[0] if c else p
+    return _typfile.typ_of(root)
 
 
 def build_json(info, figs, questions, spec_ids, cfg_path, shell_text,

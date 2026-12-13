@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.48",
+  "version": "2.9.49",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -90,6 +90,16 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.49",
+      "notes": [
+        "「这一讲的 typ 叫什么」有 8 份各自实现的答案，其中 4 份写死 课堂笔记.typ：finish 的入口检查与 typst compile 目标、gen_typ_back、set_warns --check、preflight 的默认 --typ。同一讲因此结论相反——bootstrap 铺得了场，finish 报「找不到」，preflight 报 BAD「没有 typ」并 rc=1",
+        "收成 _typfile.typ_of()：build.json 的 typ → 课堂笔记.typ → *笔记*.typ，且排掉名字里带「模板」的（课堂笔记模板.typ 同样匹配 *笔记*，把空白模板当真源会让整讲预填 0 字且不报错）；配置点了名但文件不在时继续往下找，改名后 build.json 还写旧名也能找回真源",
+        "iterate.guess_out 顺带修：用 cfg.get('typ','课堂笔记.typ') 读不到 course 时成品名退化成 课堂笔记_合并版.html，名字错了不报错、看着像草稿",
+        "反向测试 +10（累计 49 条）：解析顺序 6 条 + 四个入口实跑命令 4 条；并做红向证明——把实现临时改回写死，模板/ finish / gen_typ_back / set_warns / preflight 五条如期变红，还原后全绿",
+        "真实讲次只读核对：F:\\workspace\\笔记\\周日\\1720算法七\\10 的 preflight 打出 算法七_10笔记.typ、无阻塞项（原先报「没有 课堂笔记.typ」）；finish --dry-run 越过 typ 关停在「还没有 .build/build.json」，set_warns --check 停在「没有 .build 分段」"
+      ]
+    },
     {
       "version": "2.9.48",
       "notes": [

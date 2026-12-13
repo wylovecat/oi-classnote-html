@@ -40,6 +40,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import typst_html  # noqa: E402
+import _typfile    # noqa: E402 —— typ 文件名的唯一实现（v15.49）
 
 try:
     import _console; _console.utf8()
@@ -116,7 +117,9 @@ def main():
 
     root = os.path.abspath(a.root)
     bdir = a.build_dir
-    typ_path = os.path.join(root, '课堂笔记.typ')
+    # 写死 `课堂笔记.typ` 时，叫 `算法X_NN笔记.typ` 的讲次连 `--check` 都跑不了，
+    # 而 typ 里已有 #warn 的题正是靠它来判的（v15.49）。
+    typ_path = _typfile.typ_of(root, bdir)
     if not os.path.exists(typ_path):
         sys.exit('找不到 %s' % typ_path)
     typ_warns = {q for q, v in typst_html.parse_lesson(read(typ_path)).items()

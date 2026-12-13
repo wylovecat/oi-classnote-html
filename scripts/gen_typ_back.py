@@ -169,7 +169,9 @@ def main():
 
     root = os.path.abspath(a.root)
     bdir = os.path.join(root, a.build_dir)
-    typ_path = os.path.join(root, '课堂笔记.typ')
+    # typ 的文件名不一定是 `课堂笔记.typ`（算法七第 10 讲叫 `算法七_10笔记.typ`），
+    # 写死会让回写在第一步就「找不到」，而 rebuild 那一步认得出（v15.49）。
+    typ_path = _typfile.typ_of(root, a.build_dir)
     if not os.path.exists(typ_path):
         sys.exit('找不到 %s' % typ_path)
     typ, typ_crlf = _typfile.read_typ(typ_path)
