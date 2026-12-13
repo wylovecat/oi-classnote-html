@@ -1666,12 +1666,19 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
               '反推分段，跑完再 build）；')
         print('     .recap 空的：先 qq_recap.py 抓纪要，或直接手改现有页面——'
               'bootstrap 没有纪要可读，接不了手')
+        print('     只是「样式块 / 查看器」这类结构问题：不接手也能就地修——'
+              '样式块多一份用 build.wechat_safe()，缺查看器注 assets/zoom.html'
+              '（先数一眼页面里 bz-view，已有就别叠）；'
+              '两组都跑 verify + browser_check 验收')
     if legacy:
         print('  ⚠ 这些是 v14 之前的布局，**不能原地重建**（分段键名与新配置对不上）：')
         for rel in legacy:
             print('     · %s' % rel)
         print('     真要重建：bootstrap --force --accept-legacy —— 旧 .build 整目录改名保留，'
               '但只存在于旧分段里的正文要自己搬')
+        print('     先别急着重造：结构类的红（样式块多一份 / 缺查看器）就地就能修，'
+              '内容零改动——样式块用 build.wechat_safe()，查看器先数 bz-view 再决定；'
+              '怎么改、怎么验收见 references/pitfalls.md 的「历史产物怎么救」')
     if extra_real:
         print('  ✗ 这几份另有内容缺陷（不在旧构建清单里，重建不保证消掉）：')
         for rel in extra_real:
