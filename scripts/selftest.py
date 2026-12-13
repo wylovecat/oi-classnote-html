@@ -701,6 +701,18 @@ def marks_cases():
     return 1 if bad else 0
 
 
+def _recap_ready(lesson_dir):
+    """这讲的 `.recap/` 里有没有纪要 HTML —— bootstrap 接手的前提。
+
+    为什么要单独判这一条（v15.43 实测）：`_build_state() == 'none'` 只说明
+    「没有 .build」，不等于「能接手」。`bootstrap` 的第一件事是读 `.recap/*.html`，
+    而算法七第 10 讲的 `.recap` 根本不存在（当年是手写页面，没有走纪要链路），
+    于是照审计给的那句 `bootstrap.py --root <目录>` 跑，只会得到
+    「没有 .recap/*.html —— 先跑 qq_recap.py」。下一步动作又指错了。
+    """
+    return bool(glob.glob(os.path.join(lesson_dir, '.recap', '*.html')))
+
+
 def build_state_cases():
     """`.build` 形态判据与两道护栏的反向用例（v15.43）。
 
@@ -739,6 +751,12 @@ def build_state_cases():
         cases.append(('只有 5 个键的 build.json → legacy', _build_state(old) == 'legacy'))
         cases.append(('没有 .build 目录 → none', _build_state(none) == 'none'))
         cases.append(('没有 build.json → legacy', _build_state(nojson) == 'legacy'))
+        # `none` 的下一步还要看有没有纪要：没有 .recap 时 bootstrap 也跑不通
+        cases.append(('.recap 空 → 没准备好接手', not _recap_ready(none)))
+        rdir = os.path.join(none, '.recap')
+        os.makedirs(rdir)
+        io.open(os.path.join(rdir, '纪要.html'), 'w', encoding='utf-8').close()
+        cases.append(('.recap 有纪要 → 可以接手', _recap_ready(none)))
 
         def run(script, d, *args):
             r = subprocess.run(
@@ -998,9 +1016,15 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
             # 只有成品 HTML、没有 .build：下一步不是「重建」，是「先接手」。
             # 把它报成「只差重建」会让人照着 iterate 跑，而 iterate 的第一步
             # 就是读 .build/build.json —— 直接 FileNotFoundError。
+            # 但「能接手」还要有纪要：`.recap` 空时 bootstrap 自己也拒绝，
+            # 所以这里再分一次，免得又给出一条跑不通的命令。
             why = '；'.join((real + stale + b_real)[:1])[:44]
-            verdict, bucket = ('~ 先 bootstrap 接手（没有 .build）%s'
-                               % ('：' + why if why else ''), bootstrap_needed)
+            if _recap_ready(os.path.dirname(p)):
+                verdict, bucket = ('~ 先 bootstrap 接手（没有 .build）%s'
+                                   % ('：' + why if why else ''), bootstrap_needed)
+            else:
+                verdict, bucket = ('~ 缺纪要，接不了手（没有 .build、.recap 空）%s'
+                                   % ('：' + why if why else ''), bootstrap_needed)
         elif _legacy_build(os.path.dirname(p)):
             # 旧形态别再往下判红/绿：这类讲次的下一步是「别原地重建」，
             # 判据红在哪一层都改变不了这个结论。
@@ -1042,11 +1066,13 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
               % (sum(1 for v in br.values() if v[0] == 0), len(br) - sum(
                   1 for v in br.values() if v[0] == 0)))
     if bootstrap_needed:
-        print('  ~ 这些只有成品、没有 .build，得先 bootstrap 接手（不是「重跑 build」）：')
+        print('  ~ 这些只有成品、没有 .build，得先接手（不是「重跑 build」）：')
         for rel in bootstrap_needed:
             print('     · %s' % rel)
-        print('     bootstrap.py --root <讲次目录> —— 会从现有成品与 typ 反推分段，'
-              '跑完再 build')
+        print('     有 .recap 纪要的：bootstrap.py --root <讲次目录>（从现有成品与 typ'
+              '反推分段，跑完再 build）；')
+        print('     .recap 空的：先 qq_recap.py 抓纪要，或直接手改现有页面——'
+              'bootstrap 没有纪要可读，接不了手')
     if legacy:
         print('  ⚠ 这些是 v14 之前的布局，**不能原地重建**（分段键名与新配置对不上）：')
         for rel in legacy:
