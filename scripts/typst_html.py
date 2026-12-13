@@ -64,10 +64,18 @@ def inline(s):
                                                % html.escape(_math(m.group(1)))), s)
     s = re.sub(r'`([^`]+)`', lambda m: stash('<code>%s</code>'
                                              % html.escape(m.group(1))), s)
+    # Typst 的反斜杠转义是**写法**，不是内容：`\#` `\>` `\_` 在页面上应该只是
+    # `#` `>` `_`。不还原的话反斜杠会被一起印出来——算法七第 10 讲的成品里
+    # 就有 2 处可见的 `\_`（`gen_typ_back._text()` 转义时写进去的，转回来时没人拆）。
+    # `*` 与 `_` 先用占位符藏起来再还原：它们要先让粗体/下标正则看不到，否则
+    # `\*a\*` 会被配成一对粗体——转义的意思正是「别解释这个字符」。
+    s = s.replace('\\*', '\x01').replace('\\_', '\x02')
+    s = re.sub(r'\\([\\#@$<>^~`])', r'\1', s)
     s = html.escape(s)
     s = re.sub(r'\*([^*\n]+)\*', r'<b>\1</b>', s)          # Typst 粗体是单星
     s = re.sub(r'(?<![\w/])([A-Za-z]+)_([A-Za-z0-9]+)(?![\w/])',
                r'\1<sub>\2</sub>', s)
+    s = s.replace('\x01', '*').replace('\x02', '_')
     for i, frag in enumerate(slots):
         s = s.replace('\x00%d\x00' % i, frag)
     return s.strip()

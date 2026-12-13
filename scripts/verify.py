@@ -56,6 +56,25 @@ def strip_css_noise(css: str) -> str:
     return css
 
 
+def esc_stains(soup):
+    """页面正文里可见的反斜杠转义（`\\_` / `\\>` / `\\#` …）→ 前几处。
+
+    为什么只认这几个字符：Typst 里需要转义的符号是 `\\ # @ $ < > * _ ^ ~ `` `，
+    而 C++ 代码里的 `\\n`、`\\"`、`\\t` 是**字符串内容**，不是转义残留——
+    所以带字母的 `\\x` 一律不算，`pre` / `code` 里的也一律跳过。
+    """
+    from bs4 import Comment
+    bad = []
+    for node in soup.find_all(string=True):
+        if isinstance(node, Comment):
+            continue
+        if node.find_parent(['pre', 'code', 'script', 'style']) is not None:
+            continue
+        for m in re.finditer(r'\\[\\#@$<>*_^~`]', node):
+            bad.append('%r…' % node[max(0, m.start() - 12):m.end() + 8].strip())
+    return bad
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('html')
@@ -121,6 +140,14 @@ def main():
         if miss:
             lost.append('%s 缺 %s' % (q, '/'.join(miss)))
     need(not lost, '题卡内容齐全' + ('' if not lost else ' → %s' % lost[:4]))
+
+    # 1c) 可见的反斜杠转义。typ 里写 `\_` / `\>` 是对的（那是 Typst 的转义写法），
+    #     转到 HTML 时忘了还原，页面就会把反斜杠一起印出来——算法七第 10 讲的
+    #     成品里有 2 处 `\_`，谁都看不出那是缺陷，但学生会照着念。
+    #     代码块例外：C++ 里的 `\n`、`\"` 是字符串内容，不是转义残留。
+    stains = esc_stains(soup)
+    need(not stains, '正文无可见反斜杠转义'
+         + ('' if not stains else ' → %d 处：%s' % (len(stains), ' '.join(stains[:6]))))
 
     got_ids = [x.get_text(strip=True) for x in soup.select('.qid')]
     need(got_ids == qs, '题号顺序 %s' % (got_ids or '空'))

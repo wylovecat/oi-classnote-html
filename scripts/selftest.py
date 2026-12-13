@@ -987,6 +987,37 @@ def typ_cases():
     return 1 if bad else 0
 
 
+def esc_cases():
+    """Typst 转义「写进去的」与「转回来时」是否对称（v15.50）。
+
+    `gen_typ_back._text()` 会把 `# @ $ < > * _ ^ ~` 前加反斜杠——这在 typ 里是
+    **写法**，在页面上应该只是一个字符。`typst_html.inline()` 原先不做这一步，
+    于是反斜杠被一起印出来：算法七第 10 讲的成品里就有 2 处可见的 `\\_`。
+
+    两个方向都得验：**该还原的还原**（`\\_` → `_`），**不该解释的不解释**
+    （`\\*a\\*` 不能变成粗体）——只验前者，会把「转义反而制造出格式」放过去。
+    """
+    import typst_html as th
+    import verify as vf
+    from bs4 import BeautifulSoup as BS
+    cases = [
+        ('`\\_` 还原成 `_`', th.inline(r'H\_1') == 'H_1'),
+        ('`\\>` 还原成 `>`', th.inline(r'dp[v] \> 0').strip() == 'dp[v] &gt; 0'),
+        ('`\\*a\\*` 不成粗体', '<b>' not in th.inline(r'a \* b \* c')),
+        ('未转义的 `*粗*` 照旧是粗体', '<b>粗</b>' in th.inline('*粗*')),
+        ('未转义的 `H_1` 照旧是下标', '<sub>1</sub>' in th.inline('H_1')),
+        ('页面里的 `\\_` 会被点名',
+         bool(vf.esc_stains(BS('<p>H\\_1</p>', 'lxml')))),
+        ('代码块里的 `\\n` 不算残留',
+         not vf.esc_stains(BS('<pre>printf("\\n")</pre>', 'lxml'))),
+    ]
+    bad = [n for n, ok in cases if not ok]
+    print('=== 转义对称用例（%d 条）===' % len(cases))
+    for n, ok in cases:
+        print('  %-34s %s' % (n, '✓' if ok else '✗'))
+    return 1 if bad else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -1024,7 +1055,10 @@ def check_product(html_path, typ_path, label, result=None):
 # 微信预览要求的单一样式块），早就发出去的讲次当然没有——那不是缺陷，是没重建。
 # 审计必须把这两类分开：前者重跑 build 就好，后者要改内容或 typ。
 # 混在一起报的话，「20 份要处理」这种结论没人会去动。
-OLD_BUILD_MARKS = ('板书图可放大', '样式块唯一', '样式内无标签字样')
+OLD_BUILD_MARKS = ('板书图可放大', '样式块唯一', '样式内无标签字样',
+                   # v15.50 起 `typst_html` 会还原 Typst 转义；在那之前 build 出来的
+                   # 页面会把 `\_` 连反斜杠一起印出来。重建就好，不是内容缺陷。
+                   '反斜杠转义')
 
 # 成品的最小体积：讲次级自包含 HTML 都在 900 KB 以上，一期纪要 HTML 只有几十 KB。
 # 用体积而不是文件名来认「这份是交付物」，比维护一张命名白名单可靠。
@@ -1344,7 +1378,7 @@ def main():
             return lint_rc
         if max(prefill_cases(), qtag_cases(), marks_cases(),
                build_state_cases(), carry_cases(), recap_cases(),
-               typ_cases()):
+               typ_cases(), esc_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 
