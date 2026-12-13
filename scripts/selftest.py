@@ -28,14 +28,18 @@
 | 5 | codes 的键不是题号时给提示 | WARN | 变体代码块（`A0612DFS` 之类）是有意的，但要看见 |
 | 6 | 有产物时跑 `verify.py` | WARN（`--strict` 时 FAIL） | 判据在别的讲次上不成立 |
 | 7 | 打印层与 `board_h` 是否配套 | WARN | 加载了 print.css 却没调限高，图会独占整页 |
-| 8 | 题卡正文不得过薄 | WARN | 只贴了骨架、没写讲解的那几张卡 |
+| 8 | 题卡正文不得过薄 | WARN | 散文偏少的那几张卡（有代码/板书还是骨架，分得清） |
 
 第 8 条判的是 `verify.py` 结构上抓不到的一类：一张卡可以
 **spec / code / board 三件套齐全**（在 verify 眼里完全合格），
 而正文只有两句话。阈值 550 字是从仓库 12 讲、40 多张题卡的真实字数
-分布校准出来的（充分讲解 717~4083 字，纯骨架 196~421 字），
+分布校准出来的（充分讲解 717~4083 字，散文最少 196~421 字），
 理由写在 `THIN_CHARS` 的注释里。
-| 8 | 有产物的题卡正文不得过薄 | WARN | 只放了骨架、没写讲解的那几张卡 |
+
+v15.60 更正过这条的**结论**：原来把散文少一律说成「只贴了骨架」，
+实测那几张 196~421 字的卡都有 24~56 行代码与板书图，不是骨架。
+现在报告里直接给出散文/代码行/板书三个数，只有连代码与板书都没有的
+才写「更像骨架」——见 `depth_of()` 与 `thin_note()`。
 
 第 2 条是最值钱的一条：**AC 代码一定是个完整程序，一定含 `main`**。
 讲解片段不是。这一条能把「解析器悄悄换掉了代码」变成一句明确的红。
@@ -266,10 +270,60 @@ def _is_canon_typ(lesson_dir, typ):
 # 仓库里 12 讲、40 多张题卡的正文（去掉题面卡/代码/板书折叠区）字数分布——
 #   · 讲解充分的：算法七第 11 讲 2090~4083 字，算法五第 11 讲 1186~2292 字
 #   · 本讲（算法四 11）：717~1296 字
-#   · **只是骨架、没写讲解**的：196 / 265 / 408 / 421 字
-# 阈值取 550：比最薄的「讲了但简洁」（717）低一截，比最厚的骨架（421）高一截，
+#   · 散文最少的几张：196 / 265 / 408 / 421 字
+# 阈值取 550：比最薄的「讲了但简洁」（717）低一截，比散文最少的（421）高一截，
 # 中间留够余量，不会因为一讲写得精简就报警。
+#
+# v15.60 更正：那几张 196/265/408/421 的卡当初被记成「只是骨架、没写讲解」，
+# 实际打开看是**散文少、内容在代码与板书里**（196 字那张有 24 行 AC 代码 +
+# 1 张板书 + 题型/定义/数据/思路四段）。所以阈值不动，但结论不能再说「是骨架」——
+# 见 `thin_note()`：只有连代码与板书都没有的卡才这么写。
 THIN_CHARS = 550
+
+
+def depth_of(card):
+    """一张题卡的三个量：(散文字数, 代码行数, 板书图数)。
+
+    为什么一次性都取出来（v15.60）：这条判据原来说「可能只贴了骨架」，
+    而实测的三张「偏薄」卡里，A0932 有 24 行 AC 代码 + 1 张板书、
+    A0956 有 4 段讲解 + SPFA 模板——散文短，不是没写。只看散文字数
+    就把它们说成骨架，等于让人去补一张本来完整的卡。
+
+    散文数在**摘掉**`.spec` / `pre.code` / `details.board` 之后才数，
+    所以「散文少」必须与「代码/板书有没有」一起看才有意义。
+
+    代码行数按 `span.cl` 数（`verify` 认的也是这个）。只数 `\\n` 会得到 1：
+    代码块是每条一行一个 `<span class="cl">`，`get_text()` 里根本没有换行
+    （实测 a0932 的 24 行被数成 1 行，差点把「有 24 行代码」说成「1 行」）。
+    """
+    code = card.select('pre.code')
+    lines = 0
+    for pre in code:
+        cls = pre.select('.cl')
+        lines += len(cls) if cls else len(pre.get_text().strip().splitlines())
+    boards = len(card.select('img.board-img'))
+    for bad in card.select('.spec, pre.code, details.board, script'):
+        bad.decompose()
+    return {'chars': len(card.get_text(' ', strip=True)), 'code': lines, 'boards': boards}
+
+
+def thin_note(items, limit=THIN_CHARS):
+    """把几张偏薄的卡说成一句人话（`''` = 没得说）。
+
+    分开说两件事：**散文偏少**是事实，**是不是骨架**得看有没有代码与板书。
+    只有两样都没有的卡才写「更像骨架」——否则写明内容在别处，让人自己判断。
+    """
+    items = [(q, d) for q, d in items if d['chars'] < limit]
+    if not items:
+        return ''
+    parts = ['%s(散文 %d 字 · 代码 %d 行 · 板书 %d 张)'
+             % (q, d['chars'], d['code'], d['boards']) for q, d in items]
+    bones = [q for q, d in items if d['code'] == 0 and d['boards'] == 0]
+    if bones:
+        tail = '；其中 %s 连代码与板书都没有，更像骨架' % '、'.join(bones)
+    else:
+        tail = '；内容可能在代码与板书里，看一眼再决定'
+    return '散文偏少（< %d 字）：%s%s' % (limit, '、'.join(parts), tail)
 
 
 def check_depth(html_path, label):
@@ -281,28 +335,25 @@ def check_depth(html_path, label):
     这正是「机器全绿但讲不清」的典型，只能靠字数这种粗信号抓。
 
     只 WARN：字数不是质量，写得简洁不是缺陷。它响的意思是
-    「这张卡可能只贴了骨架」，值得人看一眼。
+    「这张卡散文偏少」，是不是缺陷要人看一眼——信息够，人才判断得动。
     """
     try:
         from bs4 import BeautifulSoup
     except ImportError:
         return
     soup = BeautifulSoup(open(html_path, encoding='utf-8').read(), 'lxml')
-    thin = []
+    items = []
     for c in soup.select('section.mod[id]'):
         # 只查**题卡**：id 是题号形状（a1295 / t0398 / cf1000a）。
         # 知识点小节（m31 / m32 / m35）也带 pre.code，但它们的正文本来就短，
         # 还要扣掉图件与代码——按题卡的阈值去判它们，每讲都会稳定误报。
         if not re.fullmatch(r'(?:[a-z]+\d{3,4}[a-z0-9]*)', c.get('id') or ''):
             continue
-        for bad in c.select('.spec, pre.code, details.board, script'):
-            bad.decompose()
-        n = len(c.get_text(' ', strip=True))
-        if n < THIN_CHARS:
-            thin.append('%s(%d 字)' % (c.get('id'), n))
-    if thin:
-        warn(label, '%s 里这些题卡正文偏薄（< %d 字，可能只贴了骨架）：%s'
-                   % (os.path.basename(html_path), THIN_CHARS, '、'.join(thin)))
+        items.append((c.get('id'), depth_of(c)))
+    note = thin_note(items)
+    if note:
+        warn(label, '%s 里这些题卡%s'
+                   % (os.path.basename(html_path), note))
 
 
 PREFILL_SRC = """= 学习目标
@@ -1430,6 +1481,59 @@ def patch_cases():
     return 1 if bad else 0
 
 
+def depth_cases():
+    """`depth_of()` / `thin_note()` 的反向用例（v15.60）。
+
+    为什么值得立：这条提示原来把「散文少、内容在代码与板书里」也说成
+    「只贴了骨架」，实测三张卡**没有一张是骨架**（A0932 有 24 行 AC 代码，
+    A0956 有 4 段讲解）。照那句话去补，等于改一张本来完整的卡。
+    """
+    from bs4 import BeautifulSoup
+
+    def card(qid, n_chars, code_lines=0, boards=0):
+        pre = ''
+        if code_lines:
+            pre = '<pre class="code">%s</pre>' % '\n'.join(
+                'int x%d = %d;' % (i, i) for i in range(code_lines))
+        img = '<img class="board-img" src="b.png">' * boards
+        return ('<section class="mod" id="%s"><div class="qhead">'
+                '<span class="qid">%s</span></div><p>%s</p>%s%s</section>'
+                % (qid, qid.upper(), '字' * n_chars, pre, img))
+
+    def depth(html):
+        return depth_of(BeautifulSoup(html, 'lxml').select_one('section.mod'))
+
+    with_code = depth(card('a1001', 100, code_lines=12, boards=2))
+    bare = depth(card('a1002', 100))
+    fat = depth(card('a1003', 900))
+    # 真实产物里的代码块是「一行一个 span.cl」，get_text() 里没有换行：
+    # 按 \n 数会数成 1 行。这条用例挡住那个口径错误。
+    spans = depth('<section class="mod" id="a1004"><pre class="code">%s</pre>'
+                  '<p>短</p></section>'
+                  % ''.join('<span class="cl">int x%d;</span>' % i for i in range(24)))
+    note_code = thin_note([('a1001', with_code)])
+    note_bare = thin_note([('a1002', bare)])
+    note_both = thin_note([('a1001', with_code), ('a1002', bare)])
+    cases = [
+        ('代码行数数得出来', with_code['code'] == 12),
+        ('按 span.cl 数行（不是按换行，否则 24 行会数成 1）', spans['code'] == 24),
+        ('板书图数数得出来', with_code['boards'] == 2),
+        ('散文里不含代码文字', with_code['chars'] < 200),
+        ('散文少但有代码 → 不说骨架',
+         '更像骨架' not in note_code and '代码 12 行' in note_code),
+        ('连代码板书都没有 → 说骨架', '更像骨架' in note_bare),
+        ('够长就不报', thin_note([('a1003', fat)]) == ''),
+        ('多张卡只点名没有代码那张',
+         '更像骨架' in note_both and 'a1002' in note_both.split('；其中')[-1]
+         and 'a1001' not in note_both.split('；其中')[-1]),
+    ]
+    bad = [n for n, okk in cases if not okk]
+    print('=== 题卡深度用例（%d 条）===' % len(cases))
+    for n, okk in cases:
+        print('  %-34s %s' % (n, '✓' if okk else '✗'))
+    return 1 if bad else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -1869,7 +1973,7 @@ def main():
                build_state_cases(), carry_cases(), recap_cases(),
                typ_cases(), esc_cases(), code_pick_cases(), balance_cases(), body_cases(),
                verdict_cases(), pair_cases(), title_cases(), zoom_cases(),
-               remedy_cases(), patch_cases()):
+               remedy_cases(), patch_cases(), depth_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 
