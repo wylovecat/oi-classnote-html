@@ -1018,6 +1018,80 @@ def esc_cases():
     return 1 if bad else 0
 
 
+def code_pick_cases():
+    """「卡片里哪段才是 AC 代码」的反向用例（v15.51）。
+
+    真实样本：算法四第 12 讲 A0687 有两段 `pre.code`——28 行完整程序 + 2 行
+    区间查询摘录。判据原先取 `pre[-1]`，于是稳定报「A0687 2 行 ✗」，
+    看起来像页面代码被截断，实际页面是好的。
+
+    两个方向都要验：**带摘录的卡要绿**（否则每次都要人去翻一遍），
+    **AC 真被截断的卡要红**（否则「有一段像摘录」就成了免死金牌）。
+    """
+    import verify as vf
+    from bs4 import BeautifulSoup as BS
+
+    def pre(lines):
+        rows = ''.join('<span class="cl"><span class="ln">%d</span>'
+                       '<span class="ct">%s</span></span>' % (i + 1, ln)
+                       for i, ln in enumerate(lines))
+        return '<pre class="code"><code>%s</code></pre>' % rows
+
+    src = '\n'.join('line%d();' % i for i in range(1, 29))     # 28 行「AC 代码」
+    ac = src.split('\n')
+    excerpt = ['int k = log2(R - L + 1);', 'cout << max(f[L][k], f[R][k]);']
+
+    def card(*blocks):
+        return BS('<section class="mod" id="a0687">%s</section>'
+                  % ''.join(pre(b) for b in blocks), 'lxml').select_one('#a0687')
+
+    cases = [
+        ('只有 AC 代码 → 一致', vf.ac_code(card(ac), src)[1]),
+        ('AC + 摘录 → 仍一致（取错对象就红）', vf.ac_code(card(ac, excerpt), src)[1]),
+        ('AC 被截断 + 摘录 → 不一致', not vf.ac_code(card(ac[:5], excerpt), src)[1]),
+        ('只有摘录 → 不一致', not vf.ac_code(card(excerpt), src)[1]),
+        ('出 diff 的那段最接近 typ 行数',
+         len(vf.ac_code(card(ac, excerpt), src)[0].splitlines()) == 28),
+    ]
+    bad = [n for n, ok in cases if not ok]
+    print('=== AC 代码取段用例（%d 条）===' % len(cases))
+    for n, ok in cases:
+        print('  %-34s %s' % (n, '✓' if ok else '✗'))
+    return 1 if bad else 0
+
+
+def balance_cases():
+    """`verify.unbalanced_tags()` 的行号必须是**原文件**行号（v15.51）。
+
+    为什么值得单独立一条：这个判据的输出是「去第 N 行看看」。算法四第 12 讲
+    那份页面多一个 `</section>`，判定报 @650，而真实位置在第 1261 行——
+    中间的差值就是被剥掉的 `<style>` 行数。照着提示去翻，看到的是正常标签，
+    于是这条判据的价值从「指出问题」掉成「让人怀疑判据」。
+
+    两条都要：**行号对得上**（有 style 块时也不能漂），**别的问题照样报**。
+    """
+    import verify as vf
+    style = '<style>\n' + '\n'.join('.x%d{color:red}' % i for i in range(20)) + '\n</style>'
+    body = '\n'.join('<div>%d</div>' % i for i in range(5))
+    good = '<header>\n%s\n</header>\n%s\n' % (style, body)
+    bad = good + '<section class="part" id="p1"><p>x</p></section>\n</section>\n'
+    n_lines = bad.count('\n') + 1          # 那行多余的闭合标签之后还有一行换行
+    got = vf.unbalanced_tags(bad)
+    cases = [
+        ('配平的页面 → 没问题', vf.unbalanced_tags(good) == []),
+        ('多余的 </section> → 报出来', len(got) == 1 and got[0].startswith('section')),
+        ('行号是原文件行号（不随 style 块漂移）',
+         bool(got) and got[0].endswith('@%d' % (n_lines - 1))),
+        ('少一个 </div> → 报数量', any('少' in x for x in
+                                    vf.unbalanced_tags('<div><div></div>'))),
+    ]
+    bad_cases = [n for n, ok in cases if not ok]
+    print('=== 标签行号用例（%d 条）===' % len(cases))
+    for n, ok in cases:
+        print('  %-34s %s' % (n, '✓' if ok else '✗'))
+    return 1 if bad_cases else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -1378,7 +1452,7 @@ def main():
             return lint_rc
         if max(prefill_cases(), qtag_cases(), marks_cases(),
                build_state_cases(), carry_cases(), recap_cases(),
-               typ_cases(), esc_cases()):
+               typ_cases(), esc_cases(), code_pick_cases(), balance_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 

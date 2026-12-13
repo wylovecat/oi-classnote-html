@@ -75,6 +75,54 @@ def esc_stains(soup):
     return bad
 
 
+def ac_code(card, src):
+    """卡片里的 AC 代码 → (用来出 diff 的那段, 是否与 typ 逐字一致)。
+
+    一张卡**可能有两段 `pre.code`**：完整 AC + 关键片段。算法四第 12 讲的 A0687
+    就是 28 行完整程序 + 2 行「区间查询」摘录，而这里原先取 `pre[-1]`——于是
+    判据拿摘录去和 typ 比，稳定报「A0687 2 行 ✗」，看起来像页面代码被截断了。
+    错的不是页面，是判据取错了对象。
+
+    现在要求「**有一段**与 typ 逐字相同」；出 diff 时挑行数最接近的那段，
+    这样「AC 真被截断」仍然会红（截断段更接近 typ 的行数）。
+    """
+    cands = []
+    for p in card.select('pre.code'):
+        cands.append('\n'.join(cl.select_one('.ct').get_text() for cl in p.select('.cl')))
+    if not cands:
+        return '', False
+    n = len(src.splitlines())
+    best = min(cands, key=lambda t: abs(len(t.splitlines()) - n))
+    return best, any(t.rstrip() == src.rstrip() for t in cands)
+
+
+def unbalanced_tags(s):
+    """标签配平问题 → ['section 提前闭合@1261', …]，行号是**原文件**行号。
+
+    为什么行号必须对得上原文件（v15.51）：这里要跳过 `<script>/<style>` 里的
+    尖括号，原先的做法是把整块 `re.sub` 成空串——于是后面所有行号都往前挪。
+    算法四第 12 讲那份页面（`<style>` 有一百多行）真的就多一个 `</section>`，
+    判据报 @650，而文件里那一行在第 1261 行：**按提示去翻，看到的是正常的标签**。
+    改成「用空格盖住、保留换行」，行号就与文件一致了。
+    """
+    def _mask(m):
+        return re.sub(r'[^\n]', ' ', m.group(0))
+
+    t = re.sub(r'<script\b.*?</script>', _mask, s, flags=re.S)
+    t = re.sub(r'<style\b.*?</style>', _mask, t, flags=re.S)
+    out = []
+    for tag in ('div', 'section', 'table', 'details', 'nav', 'header', 'figure'):
+        depth = 0
+        for m in re.finditer(r'<(/?)%s\b[^>]*>' % tag, t):
+            depth += -1 if m.group(1) else 1
+            if depth < 0:
+                out.append('%s 多了一个闭合标签@%d' % (tag, t[:m.start()].count('\n') + 1))
+                break
+        if depth > 0:
+            out.append('%s 少 %d 个' % (tag, depth))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('html')
@@ -110,19 +158,9 @@ def main():
     #     页面看起来完全正常（代码就在下面不远处），只有「卡片里没有 pre.code」
     #     这种二次症状能看出来，很容易误判成代码没生成。
     #     算法七第 10 讲实测踩到，所以在这里守住唯一真源。
-    no_script = re.sub(r'<script\b.*?</script>', '', s, flags=re.S)
-    no_script = re.sub(r'<style\b.*?</style>', '', no_script, flags=re.S)
-    unbalanced = []
-    for tag in ('div', 'section', 'table', 'details', 'nav', 'header', 'figure'):
-        depth = 0
-        for m in re.finditer(r'<(/?)%s\b[^>]*>' % tag, no_script):
-            depth += -1 if m.group(1) else 1
-            if depth < 0:
-                line = no_script[:m.start()].count('\n') + 1
-                unbalanced.append('%s 提前闭合@%d' % (tag, line))
-                break
-        if depth > 0:
-            unbalanced.append('%s 少 %d 个' % (tag, depth))
+    #     v15.51：行号改用 `unbalanced_tags()`，报的是**原文件**行号——原先在
+    #     剥掉 `<style>` 之后的文本上数行，报出来的位置比真实位置早一百多行。
+    unbalanced = unbalanced_tags(s)
     need(not unbalanced, '标签配平' + ('' if not unbalanced else ' → %s' % unbalanced[:4]))
 
     # 1b) 每张题卡必须自己带 spec / 代码 / 板书。这是 1a 的**症状判据**：
@@ -254,9 +292,8 @@ def main():
         if not pre:
             need(False, '%s 无代码块' % q)
             continue
-        txt = '\n'.join(cl.select_one('.ct').get_text() for cl in pre[-1].select('.cl'))
         src = info['codes'][q]
-        ok = txt.rstrip() == src.rstrip()
+        txt, ok = ac_code(card, src)
         print('  %-40s %s' % ('%s %d 行' % (q, len(txt.splitlines())), '✓' if ok else '✗'))
         if not ok:
             fails.append('%s 代码不一致' % q)
