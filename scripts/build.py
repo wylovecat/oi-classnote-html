@@ -379,7 +379,32 @@ def main():
         ROOT = os.path.abspath(a.root)
 
     bdir = os.path.join(ROOT, a.build_dir)
-    cfg = json.loads(read(os.path.join(bdir, a.config)))
+    cfg_path = os.path.join(bdir, a.config)
+    # ---- 0) 配置形态先认一遍（v15.43）----
+    # v14 之前的 .build 里可能**有** build.json，但只有 css/js/out/parts/zoom
+    # 五个键、没有 `typ`（算法六第 12 讲实测），旁边还自带那份 build.py。
+    # 原来这里直接 `cfg['typ']`，于是 `KeyError: 'typ'` 崩在 main 里，报错只有
+    # 一个键名——看不出「这讲是旧布局」，也看不出下一步该做什么。
+    # 判据因此从「有没有 build.json」改成「有没有 typ」：有没有这个键，就是
+    # 「这份配置是不是现在这套工具写的」的可判定特征。
+    if not os.path.exists(cfg_path):
+        sys.exit('这一讲的 %s 不存在：%s\n'
+                 '  没有配置就没有分段可拼。先铺场：\n'
+                 '    bootstrap.py --root "%s"\n'
+                 '  （会从现有成品与 typ 反推分段，不动已有 HTML）'
+                 % (a.build_dir, cfg_path, ROOT))
+    cfg = json.loads(read(cfg_path))
+    if not cfg.get('typ'):
+        sys.exit('这一讲的 %s 是 v14 之前的旧 schema（没有 typ）：%s\n'
+                 '  旧配置只描述怎么拼装（css/js/out/parts/zoom），不记 typ 源；\n'
+                 '  当年的分段又用按题命名的旧键（IMG_A1487 / SVG_BOARD），与现在的\n'
+                 '  配置（IMG_01 / SVG_<figure-id>）对不上，所以不能原地重跑。\n'
+                 '  两条路：\n'
+                 '    ① 不动它：成品 HTML 已是好的，改正文用 gen_typ_body.py 或直接改页面；\n'
+                 '    ② 真要从 typ 重建：bootstrap.py --root "%s" --force --accept-legacy\n'
+                 '       （旧 .build 整目录改名为 .build.legacy-<时间戳> 保留，不删；\n'
+                 '        只存在于旧分段里的正文要自己搬过去）'
+                 % (a.config, cfg_path, ROOT))
     typ = read(os.path.join(ROOT, cfg['typ']))
     info = typ_skeleton.parse(typ)
 

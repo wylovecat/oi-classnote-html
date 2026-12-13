@@ -55,6 +55,7 @@ Demo 数据与题面不一致、重复 id、Demo 点不动，这五类都不会�
 
 | 轮次 | 一句话 | 对应版本 |
 | --- | --- | --- |
+| v15.43 | 照审计去重建真实成品：19 份「只差重建」跑完 17 份全绿。`.build` 形态判据只认「没有 build.json」漏掉第二类旧 schema（`build.py` 崩 `KeyError: 'typ'`）；没有 `.build` 的成品被误报成可重建；图件样式缺共享层 → 深底深字 | 2.9.43 |
 | v15.42 | 拿真实笔记目录验收：中文 Windows 上发布门禁永远红（两处 `subprocess` 漏 `encoding`）；新增 `--deliverables` 成品审计；旧布局 `.build` 重开即坏 → 护栏 + `--accept-legacy` | 2.9.42 |
 | v15.41 | 默认只交付 HTML：`finish` 的 typst 只验语法、验完删临时 PDF；文档去掉「顺手 typst compile」 | 2.9.41 |
 | v15.40 | 正文写哪儿：`--force` 保留手写分段、`build` 套用 overrides、`gen_typ_body` 把 HTML 收回 typ；纪要 Part 标识别名与图件去重 | 2.9.40 |
@@ -104,6 +105,83 @@ Demo 数据与题面不一致、重复 id、Demo 点不动，这五类都不会�
 | v2 | typ 成为唯一真源 | 2.0.0 |
 
 版本号以 `skill.json` 为准；轮次号 v2~v14 是同一套迭代的内部别名。
+
+---
+
+## v15.43：照审计的结论去重建，才发现「下一步动作」也会报错（2026-12）
+
+v15.42 的审计给了 25 份成品一个清楚的结论：`✓3 ／ ~只差重建 19 ／ ✗内容缺陷 0`。
+这一轮就照着它去做——逐份重建、跑 verify 与浏览器层、红了停。**19 份里 17 份顺利
+转绿，2 份在第一跑就崩**，而崩的地方都不是笔记内容：
+
+| 停在哪 | 报出来的样子 | 真实原因 |
+| --- | --- | --- |
+| 算法六第 12 讲 | `KeyError: 'typ'`（`build.py` main 里） | 它的 `.build` 是 v14 旧布局：**有** `build.json`，但只有 `css/js/out/parts/zoom` 五个键、没有 `typ`，旁边还自带那份 `build.py` 与 `part2.html` |
+| 算法七第 10 讲 | 审计说「~ 只差重建」 | 它**根本没有 `.build`**，只有成品 HTML 与 `算法七_10笔记.typ`。第一步是 `bootstrap` 接手，不是重跑 build |
+
+### ① `.build` 形态判据漏了第二类旧布局
+
+v15.42 加的护栏认的是「**没有** `build.json`」，于是「有 `build.json` 但没有 `typ`」
+这一类从护栏底下走了过去，一直走到 `build.py` 的 `cfg['typ']` 上崩出来。
+护栏本来是为了「别让人从报错里倒推」，结果它自己漏判，报错又变成最原始的那种。
+
+判据改成**「`build.json` 里有没有 `typ`」**：有没有这个键，才是「这份配置是不是
+现在这套工具写的」的可判定特征。三处同时改，口径一致：
+
+- `scaffold.py` 的护栏：两种旧形态都拒绝（`--accept-legacy` 仍走改名保留那条路）；
+- `selftest.py` 的 `_build_state()`：返回 `ok` / `legacy` / `none` 三态，审计按它分档；
+- `build.py`：缺配置与旧 schema 各自 `sys.exit` 一句**带命令**的话
+  （`bootstrap --root …` / `bootstrap --root … --force --accept-legacy`），
+  不再把 `KeyError` 抛给使用者。
+
+### ② 没有 `.build` 的成品不该进「只差重建」
+
+`_build_state()` 的第三态 `none` 就是它。这类讲次（接手别人的成品、或 `.build`
+被清过）第一步是 `bootstrap` 接手：从现有成品与 typ 反推分段。审计现在单独给一档
+`~ 先 bootstrap 接手（没有 .build）`，并打印那条命令。把它塞进「只差重建」，
+使用者会照着 `iterate` 跑，而 `iterate` 的第一步就是读 `.build/build.json`。
+
+### ③ 图件样式是「生成件」，缺共享层时重建不会自己好
+
+算法七第 11 讲重建后 verify 全绿，浏览器层却红：`字/底对比度 ≥ 2 ✗ [['pre.', 1.14]]`。
+实测（探针读 computed style）不是深色模式的问题——**浅色页里** `div.codewrap`
+的底色取 `--code-bg: #12271f`（深），里面的 `pre` 继承 `--ink: #173229`（也是深），
+整段代码深底深字。正确字色是 `--code-ink: #d9efe4`。
+
+根因：这一讲的 `.build/figure.css` 是 `gen_figure_css.py` 生成的旧件，**只含纪要裁切，
+没有 `--append assets/figure.css` 那层共享规则**（模板第 134 行
+`figure.dv .codewrap pre{color:var(--code-ink)}` 就是为它写的，注释里还点了这一讲的名）。
+带 `--append` 重生成后立刻转绿。
+
+这条的教训：图件样式是**生成件**，纪要与模板变了它不会自己跟。重建（`iterate`）
+只拼装，不重生成 `figure.css`；这一档在审计里原先被归进「先重建再看」，标注是错的。
+
+### ④ 真实目录的最终账
+
+- 19 份「只差重建」：**17 份重建后 verify + 浏览器层全绿**（各自留了重建前的副本）；
+- 中途两次「红了停」都按约定停下、报告、不批量覆盖；
+- 审计从 `✓3 ／ ~19 ／ ✗0 ／ ·2 ／ ⚠1` 变成
+  **`✓20 ／ ~0 ／ ✗0 ／ ·2 ／ ~先bootstrap 1 ／ ⚠2`**，浏览器层 21 通过 / 2 红；
+- 剩下的 2 红正是那两份旧形态：一份要 `--accept-legacy`（旧分段里的正文得自己搬），
+  一份要 `bootstrap` 接手——两件都不是「重跑一次 build」，所以没有一并做。
+
+### ⑤ 反向测试：8 条（`selftest --selfcheck`）
+
+形态判据的输出不是红绿，是**下一步动作**，所以要反向证明它会「点名拒绝」：
+
+```
+  现代 .build（有 typ）→ ok                   ✓
+  只有 5 个键的 build.json → legacy           ✓
+  没有 .build 目录 → none                    ✓
+  没有 build.json → legacy                 ✓
+  build.py 对旧 schema 点名拒绝                ✓   （且输出里没有 KeyError）
+  build.py 对缺配置点名拒绝                      ✓   （且输出里没有 FileNotFoundError）
+  scaffold 对旧 schema 拒绝                  ✓
+  scaffold 对没有 build.json 拒绝             ✓
+```
+
+第一版里后两条是红的——断言写的是「输出含『旧布局』」，而提示语写的是
+「v14 之前的布局」。**用例也会写错，所以它本身也得跑**。
 
 ---
 

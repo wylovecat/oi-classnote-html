@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.42",
+  "version": "2.9.43",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -90,6 +90,20 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.43",
+      "notes": [
+        "照 v15.42 审计的结论去重建真实成品：19 份「只差重建」里 17 份重建后 verify + 浏览器层全绿（每份留了重建前副本），中途两次「红了停」按约定停下报告、不批量覆盖",
+        ".build 形态判据漏了第二类旧布局：v15.42 的护栏认的是「没有 build.json」，而算法六第 12 讲有 build.json、只是只有 css/js/out/parts/zoom 五个键、没有 typ，旁边还自带 build.py 与 part2.html —— 它从护栏底下走过去，最后在 build.py 的 cfg['typ'] 上 KeyError 崩掉。判据改为「build.json 里有没有 typ」，三处口径统一",
+        "scaffold.py 护栏：两种旧形态都拒绝（--accept-legacy 仍走「整目录改名保留后重建」那条路）",
+        "selftest.py 新增 _build_state()：ok / legacy / none 三态；审计按它分档，不再把「有成品、没有 .build」的讲次混进「只差重建」——那类第一步是 bootstrap 接手，照着 iterate 跑会直接 FileNotFoundError",
+        "build.py 缺配置与旧 schema 各自 sys.exit 一句带命令的话（bootstrap --root … ／ bootstrap --root … --force --accept-legacy），不再把 KeyError / FileNotFoundError 抛给使用者",
+        "审计新增一档「~ 先 bootstrap 接手（没有 .build）」并打印命令；v15.43 实测：✓3／~19／✗0／·2／⚠1 → ✓20／~0／✗0／·2／~先bootstrap 1／⚠2，浏览器层 21 通过 / 2 红，2 红即那两份旧形态",
+        "图件样式是生成件：算法七第 11 讲重建后 verify 全绿、浏览器层红（字/底对比度 pre. 1.14）。探针实测不是深色模式问题——浅色页里 div.codewrap 底色取 --code-bg #12271f（深），里面的 pre 继承 --ink #173229（也是深）；正确字色是 --code-ink #d9efe4。根因是该讲 .build/figure.css 是只含纪要裁切的旧生成件，缺 --append assets/figure.css 那层共享规则（模板里那条 figure.dv .codewrap pre 就是为它写的）",
+        "带 --append 重生成 figure.css 后对比度转绿（备份旧件后执行）。教训：iterate 只拼装、不重生成 figure.css，这一档原被归进「先重建再看」，标注是错的",
+        "反向测试从 7+3+4 扩到 7+3+4+8：8 条 .build 形态判据（ok / legacy / none / 缺 build.json + build.py 与 scaffold 的四条点名拒绝，并断言输出里没有 KeyError / FileNotFoundError）。第一版后两条是红的——断言写「旧布局」、提示语写「v14 之前的布局」，用例本身也会写错"
+      ]
+    },
     {
       "version": "2.9.42",
       "notes": [

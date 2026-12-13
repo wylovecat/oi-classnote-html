@@ -63,6 +63,7 @@
 """
 import argparse
 import glob
+import io
 import json
 import os
 import re
@@ -700,6 +701,72 @@ def marks_cases():
     return 1 if bad else 0
 
 
+def build_state_cases():
+    """`.build` 形态判据与两道护栏的反向用例（v15.43）。
+
+    为什么这几条必须反向证明：它们的输出不是「红/绿」，而是**下一步动作**。
+    判错的方向也不是红绿颠倒，是「让人照着一条跑不通的命令去试」：
+      · 把旧 schema 的 .build 认成可重建 → `build.py` 得 `KeyError: 'typ'`；
+      · 把没有 .build 的讲次认成可重建 → `build.py` 得 FileNotFoundError。
+    这两个真实样本（算法六第 12 讲、算法七第 10 讲）都是这样被误分类的，
+    而审计当时给的建议都是「重跑一次 build 即可」。
+    """
+    tmp = tempfile.mkdtemp(prefix='cns-build-state-')
+    cases = []
+    try:
+        def mk(name, cfg, extra=()):
+            d = os.path.join(tmp, name)
+            b = os.path.join(d, '.build')
+            os.makedirs(b)
+            if cfg is not None:
+                with io.open(os.path.join(b, 'build.json'), 'w', encoding='utf-8') as f:
+                    f.write(json.dumps(cfg))
+            for e in extra:
+                io.open(os.path.join(b, e), 'w', encoding='utf-8').close()
+            return d
+
+        modern = mk('modern', {'typ': '课堂笔记.typ', 'parts': ['p.html'],
+                               'css': [], 'js': 'a.js'})
+        # 真实样本的键集：算法六第 12 讲那份 build.json
+        old = mk('old', {'out': '', 'parts': ['template.html'], 'css': ['style.css'],
+                         'js': 'app.js', 'zoom': 'z.html'},
+                 extra=['build.py', 'template.html'])
+        none = os.path.join(tmp, 'none')
+        os.makedirs(none)
+        nojson = mk('nojson', None, extra=['build.py', 'part2.html'])
+
+        cases.append(('现代 .build（有 typ）→ ok', _build_state(modern) == 'ok'))
+        cases.append(('只有 5 个键的 build.json → legacy', _build_state(old) == 'legacy'))
+        cases.append(('没有 .build 目录 → none', _build_state(none) == 'none'))
+        cases.append(('没有 build.json → legacy', _build_state(nojson) == 'legacy'))
+
+        def run(script, d, *args):
+            r = subprocess.run(
+                [sys.executable, os.path.join(HERE, script), '--root', d] + list(args),
+                text=True, encoding='utf-8', errors='replace',
+                capture_output=True, timeout=300)
+            return r.returncode, (r.stdout or '') + (r.stderr or '')
+
+        rc, out = run('build.py', old)
+        cases.append(('build.py 对旧 schema 点名拒绝',
+                      rc != 0 and '旧 schema' in out and 'KeyError' not in out))
+        rc, out = run('build.py', none)
+        cases.append(('build.py 对缺配置点名拒绝',
+                      rc != 0 and '不存在' in out and 'FileNotFoundError' not in out))
+        rc, out = run('scaffold.py', old, '--dry-run')
+        cases.append(('scaffold 对旧 schema 拒绝', rc != 0 and 'v14 之前的布局' in out))
+        rc, out = run('scaffold.py', nojson, '--dry-run')
+        cases.append(('scaffold 对没有 build.json 拒绝', rc != 0 and 'v14 之前的布局' in out))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    bad = [n for n, ok in cases if not ok]
+    print('=== .build 形态判据（%d 条）===' % len(cases))
+    for n, ok in cases:
+        print('  %-38s %s' % (n, '✓' if ok else '✗'))
+    return 1 if bad else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -761,21 +828,38 @@ def _sibling_typ(lesson_dir):
     return c[0] if c else None
 
 
-def _legacy_build(lesson_dir):
-    """这讲的 .build 是不是 v14 之前的布局（有分段/build.py，没有 build.json）。
+def _build_state(lesson_dir):
+    """这讲的 `.build` 属于哪种形态：'ok' / 'legacy' / 'none'。
 
-    为什么审计要单独认这一类：这类讲次**不能原地重建**（键名对不上，
-    `bootstrap` 会拒绝，见 scaffold 的护栏），所以它红的判据既不是「构建落后」
-    也不是「随手能修」——把它塞进任何一档都会给出错误的下一步。
+    为什么要分三种而不是两种：审计给出的「下一步动作」全靠它。
+    'ok' 可以原地重跑 build；'legacy' 不能（键名对不上）；'none' 得先 bootstrap
+    接手。分错一档，使用者就会照着一个跑不通的命令行去试。
+
+    为什么判据是「build.json 里有没有 typ」而不是「有没有 build.json」：
+    v15.42 初版只认「没有 build.json」，于是漏了第二类——算法六第 12 讲的
+    `.build` 里 build.json 在，但只有 css/js/out/parts/zoom 五个键、没有 `typ`
+    （当年那份配置只描述怎么拼装，不记 typ 源），旁边还躺着它自己那份
+    build.py 与 part2.html。这类讲次照样进「只差重建」档，照着一跑就在
+    `build.py` 的 `cfg['typ']` 上 `KeyError` 崩掉。build.json 有没有 `typ`，
+    才是「这份配置是不是现在这套工具写的」的可判定特征。
     """
     b = os.path.join(lesson_dir, '.build')
-    if not os.path.isdir(b) or os.path.exists(os.path.join(b, 'build.json')):
-        return False
+    if not os.path.isdir(b):
+        return 'none'
+    p = os.path.join(b, 'build.json')
+    if not os.path.exists(p):
+        return 'legacy'
     try:
-        names = os.listdir(b)
-    except OSError:
-        return False
-    return any(f.endswith('.html') or f in ('build.py', 'part1_head.py') for f in names)
+        with io.open(p, encoding='utf-8') as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        return 'legacy'
+    return 'ok' if isinstance(cfg, dict) and cfg.get('typ') else 'legacy'
+
+
+def _legacy_build(lesson_dir):
+    """这讲的 .build 是不是 v14 之前的布局（不能原地重建）。"""
+    return _build_state(lesson_dir) == 'legacy'
 
 
 def _parse_marks(stdout, mark='✗'):
@@ -887,6 +971,7 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
             newest[d] = p
 
     broken, stale_only, ok, notyp, superseded, legacy = [], [], [], [], [], []
+    bootstrap_needed = []
     # 浏览器层只对「当班成品」跑：被取代的那两份跑它纯属浪费两分钟。
     br = {}
     if browser:
@@ -909,6 +994,19 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
             verdict, bucket = '· 已被同目录新产物取代', superseded
         elif typ is None:
             verdict, bucket = '? 找不到同名 typ，没法验', notyp
+        elif _build_state(os.path.dirname(p)) == 'none':
+            # 只有成品 HTML、没有 .build：下一步不是「重建」，是「先接手」。
+            # 把它报成「只差重建」会让人照着 iterate 跑，而 iterate 的第一步
+            # 就是读 .build/build.json —— 直接 FileNotFoundError。
+            why = '；'.join((real + stale + b_real)[:1])[:44]
+            verdict, bucket = ('~ 先 bootstrap 接手（没有 .build）%s'
+                               % ('：' + why if why else ''), bootstrap_needed)
+        elif _legacy_build(os.path.dirname(p)):
+            # 旧形态别再往下判红/绿：这类讲次的下一步是「别原地重建」，
+            # 判据红在哪一层都改变不了这个结论。
+            why = '；'.join((real + stale + b_real)[:1])[:60]
+            verdict, bucket = ('⚠ v14 旧布局%s（不能原地重建）'
+                               % ('：' + why if why else ''), legacy)
         elif b_real and (stale or b_stale):
             # 静态本来就提示「旧构建」，浏览器层又红：先重建再看。
             # 实测依据：算法七第 11 讲的深色代码面板（pre 1.14）在副本里重生成
@@ -917,9 +1015,6 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
             verdict, bucket = ('~ 先重建再看：%s' % '；'.join(b_real)[:56], stale_only)
         elif b_real:
             verdict, bucket = '✗ 浏览器层：%s' % '；'.join(b_real)[:60], broken
-        elif real and _legacy_build(os.path.dirname(p)):
-            verdict, bucket = ('⚠ v14 旧布局：%s（不能原地重建）'
-                               % '；'.join(real)[:60], legacy)
         elif real:
             verdict, bucket = '✗ 内容缺陷：%s' % '；'.join(real)[:70], broken
         elif stale or b_stale:
@@ -931,9 +1026,9 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
         print('  %s  %s' % (rel.ljust(50)[:50], verdict))
 
     print('\n  合计 %d 份：✓ %d ／ ~ 只差重建 %d ／ ✗ 内容缺陷 %d ／ '
-          '· 被取代 %d ／ ⚠ 旧布局 %d ／ ? 无 typ %d'
+          '· 被取代 %d ／ ~ 先 bootstrap %d ／ ⚠ 旧布局 %d ／ ? 无 typ %d'
           % (len(results), len(ok), len(stale_only), len(broken),
-             len(superseded), len(legacy), len(notyp)))
+             len(superseded), len(bootstrap_needed), len(legacy), len(notyp)))
     if broken:
         print('  ✗ 这些得改内容（重跑 build 不会自己好）：')
         for rel in broken:
@@ -946,13 +1041,19 @@ def deliverables(root, min_kb=DELIVERABLE_MIN_KB, browser=False):
         print('  浏览器层：%d 份通过 / %d 份红（含静态已红的）'
               % (sum(1 for v in br.values() if v[0] == 0), len(br) - sum(
                   1 for v in br.values() if v[0] == 0)))
+    if bootstrap_needed:
+        print('  ~ 这些只有成品、没有 .build，得先 bootstrap 接手（不是「重跑 build」）：')
+        for rel in bootstrap_needed:
+            print('     · %s' % rel)
+        print('     bootstrap.py --root <讲次目录> —— 会从现有成品与 typ 反推分段，'
+              '跑完再 build')
     if legacy:
         print('  ⚠ 这些是 v14 之前的布局，**不能原地重建**（分段键名与新配置对不上）：')
         for rel in legacy:
             print('     · %s' % rel)
         print('     真要重建：bootstrap --force --accept-legacy —— 旧 .build 整目录改名保留，'
               '但只存在于旧分段里的正文要自己搬')
-    return 1 if broken or notyp or legacy else 0
+    return 1 if (broken or notyp or legacy or bootstrap_needed) else 0
 
 
 def main():
@@ -1006,7 +1107,7 @@ def main():
         if lint_rc:
             print('✗ 子进程编码判据未通过（先修 scripts/ 里的调用，再看下面的反向测试）')
             return lint_rc
-        if max(prefill_cases(), qtag_cases(), marks_cases()):
+        if max(prefill_cases(), qtag_cases(), marks_cases(), build_state_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 

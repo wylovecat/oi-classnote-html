@@ -685,13 +685,30 @@ def main():
     # 于是 `bootstrap --force` 跑完，页面从「能用」变成「构建不出」——
     # 而且报错只说「未替换的占位符」，像是使用者做错了什么。
     # 这里先说清楚，并给一条不丢数据的路（整目录改名保留，不删）。
-    if os.path.isdir(bdir) and not os.path.exists(os.path.join(bdir, 'build.json')):
+    #
+    # 判据是「build.json 里有没有 typ」，不是「有没有 build.json」：
+    # 还有第二类旧形态——build.json 在，但只有 css/js/out/parts/zoom 五个键
+    # （算法六第 12 讲就是），旁边同样自带 build.py 与旧分段。初版判据漏了它，
+    # 于是这一讲通过了护栏，然后在 `build.py` 的 `cfg['typ']` 上 KeyError 崩掉。
+    legacy_why = None
+    if os.path.isdir(bdir):
+        bjson = os.path.join(bdir, 'build.json')
+        if not os.path.exists(bjson):
+            legacy_why = '没有 build.json'
+        else:
+            try:
+                _cfg = json.loads(read(bjson))
+            except ValueError:
+                _cfg = None
+            if not (isinstance(_cfg, dict) and _cfg.get('typ')):
+                legacy_why = 'build.json 里没有 typ（旧 schema）'
+    if legacy_why:
         legacy = sorted(f for f in os.listdir(bdir)
                         if f.endswith('.html') or f in ('build.py', 'part1_head.py'))
-        if legacy:
+        if legacy or legacy_why != '没有 build.json':
             if not a.accept_legacy:
                 sys.exit(
-                    '这讲的 .build 是 v14 之前的布局（没有 build.json，自带 build.py）：\n'
+                    '这讲的 .build 是 v14 之前的布局（%s）：\n'
                     '  %s\n'
                     '当前工具链无法原地重建它——分段里的键名（IMG_A1487 / SVG_BOARD）\n'
                     '与现在的配置（IMG_01 / SVG_<figure-id>）对不上，硬跑只会把它变成\n'
@@ -699,7 +716,7 @@ def main():
                     '  ① 不重建：这一讲的成品 HTML 已经是好的，改正文用 gen_typ_body.py 或直接改页面；\n'
                     '  ② 真要重建：加 --accept-legacy（旧 .build 会改名为 .build.legacy-<时间戳> 保留，\n'
                     '     不会删），再从 typ 铺一次场——只存在于旧分段里的正文需要自己搬过去。'
-                    % '\n'.join('  ' + x for x in legacy[:8]))
+                    % (legacy_why, '\n'.join('  ' + x for x in (legacy or ['(无旧分段文件名)'])[:8])))
             stamp = __import__('time').strftime('%Y%m%d-%H%M%S')
             kept = os.path.join(root, '.build.legacy-' + stamp)
             os.rename(bdir, kept)
