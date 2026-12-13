@@ -101,8 +101,14 @@ def run(step, args, cwd, allow_fail=False):
     dt = time.time() - t
     ok = rc == 0
     print('%s %-10s %5.1fs  %s' % ('✓' if ok else '✗', step, dt,
-                                   out.strip().split('\n')[-1][:72] if out.strip()
+                                   out.strip().split(chr(10))[-1][:72] if out.strip()
                                    else ''))
+    # 成功时只打最后一行，会把子脚本的 `!` 提醒吞掉——而「保留手写分段」这类
+    # 提示恰恰是**必须看见**的（看不见就会以为重建过了）。只回显 `!` 开头的行。
+    if ok:
+        for ln in out.split(chr(10)):
+            if ln.startswith('!'):
+                print('  ' + ln)
     if not ok and not allow_fail:
         print(out[-1200:])
         sys.exit('%s 失败（退出码 %d）—— 修完再跑 bootstrap' % (step, rc))
@@ -115,6 +121,8 @@ def main():
     ap.add_argument('--build-dir', default='.build')
     ap.add_argument('--recap', default=None, help='r.qq.com 分享链接（可选）')
     ap.add_argument('--force', action='store_true', help='覆盖已存在的分段文件')
+    ap.add_argument('--force-hand', action='store_true',
+                    help='连手写正文也覆盖（默认拒绝：先看 scaffold 的提示）')
     ap.add_argument('--no-place', action='store_true',
                     help='不自动搬图（默认按「纪要小节 → 题号」自动归位）')
     ap.add_argument('--no-prefill', action='store_true',
@@ -231,6 +239,8 @@ def main():
             '--build-dir', a.build_dir]
     if a.force:
         args.append('--force')
+    if a.force_hand:
+        args.append('--force-hand')
     if not a.no_prefill:
         args.append('--prefill')
     run('scaffold', args, root)

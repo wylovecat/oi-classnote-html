@@ -64,6 +64,50 @@ import _pagewait  # noqa: E402 —— 等图片解码/字体就位，**带超时
 # `ModuleNotFoundError`——那时医保还没生效。本讲实测：`rehearse --full`
 # 用裸解释器起子进程调它，就是这么 0.08 s 失败在 import 上的。
 from playwright.sync_api import sync_playwright  # noqa: E402
+# ---- Chromium 定位：每个入口一份（skill 的纪律是「脚本可见」，不新增共享模块）----
+# 根因（2026-12 实测）：playwright 的 chromium.launch() 不读 OI_CHROME，也不按
+# PLAYWRIGHT_BROWSERS_PATH 里的非标准目录名找——它按**自己的版本号**拼
+# browsers/chromium-<rev>/ 与 chromium_headless_shell-<rev>/。本机 playwright 的
+# rev 是 1223、实际装的是 1226，于是启动直接报 Executable doesn't exist。
+# 取「第一个真存在的文件」：OI_CHROME → 磁盘上的 playwright 目录（版本号大的在前）
+# → 问 playwright 自己；全都没有才让它自己报错。
+def _find_chrome():
+    import glob
+    cands = []
+    env = os.environ.get('OI_CHROME')
+    if env:
+        cands.append(env)
+    bases = [os.environ.get('PLAYWRIGHT_BROWSERS_PATH'),
+             os.path.expanduser('~/.office-raccoon/agent/browsers'),
+             os.path.expanduser('~/AppData/Local/ms-playwright')]
+    pats = ['chromium-*/chrome-win64/chrome.exe', 'chromium-*/chrome-linux64/chrome',
+            'chromium-*/chrome-linux/chrome',
+            'chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe',
+            'chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell']
+    for b in bases:
+        for pat in pats:
+            if b:
+                cands += sorted(glob.glob(os.path.join(b, pat)), reverse=True)
+    for c in cands:
+        if c and os.path.exists(c):
+            return c
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            pth = pw.chromium.executable_path
+        if pth and os.path.exists(pth):
+            return pth
+    except Exception:                     # noqa: BLE001
+        pass
+    return None
+
+
+def _launch(p, headless=True, **kw):
+    exe = _find_chrome()
+    if exe and 'executable_path' not in kw:
+        kw['executable_path'] = exe
+    return p.chromium.launch(headless=headless, **kw)
+
 
 FAILS = []
 WARNS = []
@@ -436,7 +480,7 @@ def main():
         sys.exit('缺少 url（或用 --selfcheck 反向测试判据自己）')
 
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = _launch(p)
         pg = b.new_page(viewport={'width': 1280, 'height': 900})
 
         # JS 运行时错误必须单独收：脚本一旦抛异常，**后面所有 Demo 都死了**，
@@ -446,8 +490,20 @@ def main():
         # 若取不到就会抛 TypeError，这条判据能直接指出是哪一行。
         js_errors = []
         pg.on('pageerror', lambda e: js_errors.append(str(e)))
-        pg.on('console', lambda m: js_errors.append('console: %s' % m.text)
-              if m.type == 'error' else None)
+        def _on_console(m):
+            # m.text 在本版 playwright 里是**属性**（Text 基类的 property），
+            # 早先按方法调用会抓成「<bound method ...>」字符串——判据永远红，
+            # 报的还不是真错误。两种形态都接。
+            if m.type != 'error':
+                return
+            t = m.text
+            if not isinstance(t, str):
+                return
+            loc = getattr(m, 'location', None) or {}
+            if 'favicon' in (loc.get('url') or '') or 'favicon' in t:
+                return          # 服务根没有 favicon.ico 是常态，不是页面缺陷
+            js_errors.append('console: %s' % t)
+        pg.on('console', _on_console)
 
         pg.goto(a.url, wait_until='load')
         # 别用固定 sleep 等「图解码 / 字体就位」：`load` 之后真正的条件就是

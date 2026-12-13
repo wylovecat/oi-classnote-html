@@ -119,6 +119,12 @@ VAR_ALIAS = {
     '--down-soft': 'rgba(192,52,29,.10)',
     '--font': 'var(--font-sans)',
     '--accent-contrast': 'var(--on-accent)',
+    # v15.39：算法五第 13 讲（Dijkstra）实测。纪要用 `--edge-c` 画图的边线、
+    # 节点描边（SVG 的 stroke / fill），`--sel-text` 是「选中态的文字色」——
+    # 前者本名不在成品调色板里（漏桥接 → stroke 消失，图变成只有文字没有边），
+    # 后者与 `--on-accent` 同名同义（深色主题下是深字，浅色主题下是白字）。
+    '--edge-c': 'var(--line-strong)',
+    '--sel-text': 'var(--on-accent)',
     '--cm': 'var(--ink-soft)',
     # 纪要的深色代码块是 `background:var(--code-bg)` + `color:var(--code-text)`。
     # 这里**必须成对桥接**：底色走成品的 `--code-bg`（深），字色就必须是
@@ -198,6 +204,12 @@ VAR_ALIAS = {
     '--good': 'var(--green)',
     '--good-soft': 'rgba(21,128,61,.12)',
     '--good-border': 'var(--green)',
+    # v15.42：算法七第 13 讲（单调队列优化 DP）实测又漏两个——纪要用
+    # `ok-brd` / `bad-brd` 当 `.fbr.ok` / `.chip.bad` 的**边框色**（缩写下划线的
+    # 另一种命名），漏桥接时 `.fbranch` 对照卡只剩底色、边框整条消失。
+    # 与 `--good-border` / `--bad-border` 同名同义，落到同样的绿 / 红。
+    '--ok-brd': 'var(--green)',
+    '--bad-brd': 'var(--red)',
 }
 
 # 图件里必须有的保护规则（纪要有时漏写，漏了就是静默交互失效）

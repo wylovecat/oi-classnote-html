@@ -185,6 +185,14 @@ def main():
                 print('! %s 的目标题卡 %s 不存在，跳过' % (fid, target_q))
                 continue
             s = texts[tgt]
+            # 目标卡里已经有这张图 → 不要再插一遍。
+            # 场景：分段是**手写保留**的（scaffold 不覆盖），图本来就在里面；
+            # 早先这里照插不误，于是同一张图在页面上出现两次（id 重复，
+            # 浏览器只认第一个，`verify` 会报 id 重复）。算法五第 13 讲复演时
+            # 知识纲要从 4 张变 10 张，就是这个原因。
+            if '<!--__%s__-->' % key in s:
+                skipped.append(fid)
+                continue
             start = s.find('id="%s"' % target_q)
             end = s.find('</section>', start)
             anchor = s.find('\n    <div class="callout warn">', start, end)
@@ -204,6 +212,9 @@ def main():
                 print('! 找不到「知识纲要」PART，%s 没搬' % fid)
                 continue
             s = texts[tgt]
+            if '<!--__%s__-->' % key in s:
+                skipped.append(fid)
+                continue
             anchor = s.find('    <details class="board">')
             if anchor < 0:
                 anchor = s.rfind('  </section>')

@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.34",
+  "version": "2.9.41",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -91,13 +91,32 @@
   },
   "changelog": [
     {
+      "version": "2.9.41",
+      "notes": [
+        "默认只交付 HTML：finish.py 的 typst 步骤编到 .build/_typcheck.pdf，验完（含失败退出前）立即删除；不再在本讲目录留 课堂笔记.pdf",
+        "文档对齐：SKILL 的 10 分钟流程与 README 分步流程不再以 typst compile 收尾，改为 finish.py，并明确「要 PDF 才 iterate.py --pdf」",
+        "保留原判据：typst 仍要跑，它验的是回写进 typ 的正文语法；只是产物不落地"
+      ]
+    },
+    {
+      "version": "2.9.40",
+      "notes": [
+        "scaffold --force 手写正文保护：旧分段可见字数 > 新生成 +600 且 >1.25 倍 → 保留该文件、其余照常重建，打印「1667 → 27 字」与三条出路；--force-hand 才丢弃。根因：算法五第 13 讲正文写在 .build/part*.html，一次 finish（内部 bootstrap --force）把 6.8 KB 冲回 627 字节，事后才发现",
+        "build.py 在产物层套 .build/overrides.json（qtag / PART 副标题 / 图注 / 首屏 sub / 摘要），重建多少次都还在；未命中逐条点名。原先只有 bootstrap 套用，set_texts 写完 iterate 不生效（实测多跑 3 轮）",
+        "新增 gen_typ_body.py：把页面题卡正文转回 typ 的 === 思路分析（<code>→反引号、<b>→单星、.callout→#warn），--apply 先备份；本讲 4 题 1206/529/899/728 字，typst compile 一次通过",
+        "gen_brief 认 div.part-label（与 part-head 同一生成器的两种写法）；父级只有「标题里真有题名」才向下传题号——原来 Dijkstra：稳定的单源最短路 与 单源最短路径（标准版) 共享词，8/10 张图进错卡；brief 里 4 题原文全是第一题",
+        "place_figures 目标已含该占位符就跳过（保留的手写分段里本来有图，再插一次会让知识纲要 4 张变 10 张、id 重复）；bootstrap 成功时回显子脚本所有 ! 开头的行（「保留手写分段」原来被吞）",
+        "实测：finish.py 4.2 s 全绿（构建/回写/重建/校验/typst）；图件归位 10/10；TODO 0、草稿 0"
+      ]
+    },
+    {
       "version": "2.9.34",
       "notes": [
-        "verify.py 5e-2 新增判据：图件深色代码块里裸标识符「深底深字」。根因：figure.dv pre code 被某条规则固定成 color:var(--ink)（深色文本色），盖掉了 pre 的浅色 --code-ink；5e 只查 background、browser_check 对比度量的是 pre 自身 color，都抓不到。算法六第12讲 dfs-backtrack-merge 的 dfs/u/dp 全黑（A20）",
-        "regress.py 新增第 10 格「图件代码块深色字」：注入 figure.dv pre code{color:var(--ink)} 必须变红；rehearse --full 全绿、selftest --root 20 讲新判据 0 假阳性",
-        "finish.py：入口补 _console.utf8()（Windows 不再因 print('✗') 崩 UnicodeEncodeError）；自动识别「反解工作区」（build.json 无 typ 键 + 有本地 build.py），走 local build.py → gen_typ_back → verify → typst，不再 KeyError: 'typ'（D37）",
-        "screen_preview.py：--out 给 .png 路径时当文件而非目录，修掉建出 contact.png/contact.png 的怪路径",
-        "SKILL.md 新增 v15.34；pitfalls 增 A20/C50/D37；symptoms 增五行：接手「已有成品 HTML、没有 .build」的讲次——以成型 HTML 反解 .build（切 parts + 极简本地 build.py + 注入 zoom），不重算图/代码/SVG；标签挂错节点几何判据看不见，fig_preview 联系图仍要逐图看"
+        "根因：p.chromium.launch() 不读 OI_CHROME，也不按 PLAYWRIGHT_BROWSERS_PATH 下的非标准目录名找——它按库里自带的版本号拼 chromium-<rev>/ 与 chromium_headless_shell-<rev>/。宿主装 1226、playwright 认为 1223，于是无头启动必然 Executable doesn't exist，doctor 同时误报「chromium 缺」，--pdf 也找不到浏览器（C50）",
+        "修法：browser_check / screen_preview / iterate / fig_preview 各加一份 _find_chrome() + _launch(p)，按「OI_CHROME → 磁盘上真存在的 playwright 目录（版本号大的在前）→ 问 playwright 自己」取第一个真实存在的文件；to_pdf.find_chrome() 复用同一套候选；doctor.probe() 在 playwright 路径不存在时按磁盘扫一遍，不再持续误报。不新增共享模块（skill 的脚本要能单独拷走）",
+        "browser_check 第 0 组：m.text 在同步 API 上是属性，按方法调用得到 '<bound method …>' 字符串，导致「无 JS 错误」对任何页面都红；favicon.ico 404 不再计入（C51）",
+        "实测（周一/1720算法四/12，无 OI_CHROME）：doctor ✓ chromium；iterate 全绿 9.9 s（含浏览器层与联系图）；iterate --pdf 全绿 18.1 s（7 图 / 0 越界 / 半空页 0）；browser_check --selfcheck 坏红好绿；regress 9 格全部按预期",
+        "反向测试：注入 throw new Error('injected boom') 判红并点名，干净页面判绿"
       ]
     },
     {

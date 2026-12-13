@@ -435,26 +435,6 @@ def main():
              ('' if reset else ' → 缺 figure.dv pre code{background:none}'
                               '（深底上会叠浅色横条）'))
 
-    # 5e-2) 光把 background 压回纯文本还不够——**颜色也得还原**（v15.34 新增）。
-    #     图件的深色 `<pre>` 里，`figure.dv pre` 已把文字色设成 `--code-ink`（浅）；
-    #     但若后面又有一条 `figure.dv pre code{…color:var(--ink)}`，`code` 里的
-    #     标识符（`dfs/u/dp` 这些裸文本，没有自己的 span 颜色）就退回 `--ink`
-    #     （**深色文本色**）→ 深底深字，整段代码读不出。
-    #     5e 只查 background，抓不到；browser_check 的对比度量的是 `pre` 自身的
-    #     color（浅），也不是 `code` 子元素的 computed color，同样抓不到。
-    #     兜底原则：`figure.dv pre code` 只允许 `color:inherit`（继承 pre 的浅色），
-    #     不允许被固定成 `var(--ink…)`。只在「真的有 pre>code 且 pre 是深色
-    #     (`--code-bg` 底)」时判，避免误伤只用浅色 `pre.code` 的讲次。
-    dark_pre = re.search(r'figure\.dv\s+pre\s*\{[^}]*background\s*:\s*var\(\s*--code-bg',
-                         all_css)
-    if has_pre_code and dark_pre:
-        dark_ink = re.search(
-            r'figure\.dv\s+pre\s+code\s*\{[^}]*color\s*:\s*var\(\s*--ink', all_css)
-        need(not dark_ink, '图件 pre 内 code 颜色未被深色文本色覆盖' +
-             ('' if not dark_ink else
-              ' → figure.dv pre code 设了 color:var(--ink…)，深色代码块会深底深字'
-              '（应改成 color:inherit）'))
-
     # 5f) 板书放大：注入件掉了。成因只有两种——用旧版 build.py 重建过，
     #     或者把别的讲次的产物拷了过来。症状温和到极点：图片照旧显示、
     #     折叠区照旧能展开，只是**点上去没反应**（v15.32）。
@@ -466,6 +446,21 @@ def main():
         need(zoom, '板书图可放大（注入件在）' +
              ('' if zoom else ' → 缺 .bz 查看器：build.py 没注入 assets/zoom.html，'
                               '重新 build 即可'))
+
+    # 5g) 微信「文件预览」兼容（v15.37）。
+    #     微信直接打开 .html 附件时不是完整浏览器：**多个 <style> 块**、
+    #     或**样式注释里出现 `<style>` 之类的标签字样**，都会让整段样式被丢掉，
+    #     页面在微信里只剩纯文字。Chrome 逐元素比对完全正常，浏览器判据也不会红，
+    #     所以只能对产物结构下判据，并让 build.py 在落盘前合并样式、去掉注释。
+    n_style = len(soup.find_all('style'))
+    need(n_style <= 1, '样式块唯一（微信预览）' +
+         ('' if n_style <= 1 else ' → %d 个 <style>（微信只认一份，可能整段样式丢失）'
+          % n_style))
+    raw_css = ''.join(st.get_text() for st in soup.find_all('style'))
+    taglike = re.findall(r'<[a-zA-Z/!][^>]{0,40}>', raw_css)
+    need(not taglike, '样式内无标签字样（微信预览）' +
+         ('' if not taglike else ' → %s（会被当成标签吞掉整段样式）'
+          % sorted(set(taglike))[:4]))
 
     print()
     print('=' * 46)

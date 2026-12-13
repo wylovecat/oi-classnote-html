@@ -237,6 +237,13 @@ def main():
     # 「作业布置」里的 `== A0003 …（作业提示）` 是提示、不是题卡：
     # 页面上要看到这段文字，且**不能**出现 id="a0003" 的空卡（v15.5）。
     page = open(htmls[0], encoding='utf-8').read() if htmls else ''
+    # 微信分发版（v15.37）：产物只能有一份 <style>，且不能留 HTML 注释。
+    # 微信的「文件预览」遇到多份样式、或注释里的标签字样，会把整段样式丢掉，
+    # 页面上只剩纯文字——Chrome 完全正常，所以只能对产物结构做断言。
+    wx_ok = bool(page) and page.count('<style') == 1 and '<!--' not in page
+    wx_info = ('1 份样式 · %.1f KB CSS' % (
+        len(re.search(r'<style>(.*?)</style>', page, re.S).group(1).encode('utf-8')) / 1024)
+        if page.count('<style') == 1 else '%d 份样式' % page.count('<style'))
     hint_ok = ('作业提示（选做）' in page and 'id="a0003"' not in page)
     # 题面卡的「任务」与 typ 的「题意」几乎同句时，页面上只留一行（v15.14）。
     # 夹具 A0001 的 purpose 写「非负序列」，班测任务是「非负整数序列」——
@@ -427,6 +434,7 @@ def main():
         ('CRLF typ 回写后换行不变', crlf_ok if crlf_ok is not None else True,
          '' if crlf_ok is not None else '（未要求，跳过）'),
         ('有产物 HTML', bool(htmls), '%.0f KB' % size),
+        ('微信分发版（样式一份、无注释）', wx_ok, wx_info),
     ]
     bad = [name for name, passed, _d in checks if not passed]
     print('')

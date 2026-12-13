@@ -49,9 +49,26 @@ for mod in ("PIL", "bs4", "lxml", "playwright", "pymupdf"):
     except Exception as e:
         out[mod] = "缺（%s）" % type(e).__name__
 try:
+    import glob
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         path = p.chromium.executable_path
+    if not __import__("os").path.exists(path):
+        # playwright 自己的路径按**它的版本号**拼，宿主装的 rev 常常不同
+        # （实测 1223 vs 1226）。按磁盘上真实存在的找一遍。
+        import os
+        for b in (os.environ.get("PLAYWRIGHT_BROWSERS_PATH"),
+                  os.path.expanduser("~/.office-raccoon/agent/browsers"),
+                  os.path.expanduser("~/AppData/Local/ms-playwright")):
+            for pat in ("chromium-*/chrome-win64/chrome.exe",
+                        "chromium-*/chrome-linux64/chrome",
+                        "chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe"):
+                hits = sorted(glob.glob(os.path.join(b, pat)), reverse=True) if b else []
+                if hits:
+                    path = hits[0]
+                    break
+            if os.path.exists(path):
+                break
     out["chromium"] = path if __import__("os").path.exists(path) else "缺（%s 不存在）" % path
 except Exception as e:
     out["chromium"] = "缺（%s）" % type(e).__name__

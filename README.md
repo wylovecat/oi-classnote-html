@@ -68,13 +68,16 @@ python scripts/bootstrap.py --root . --recap "https://r.qq.com/wetype/voicerecor
 
 ```bash
 # 1. 读 .build/brief.md（每题：纪要原文、易错候选、图在哪个小节）
+#    正文写进 typ 的 === 思路分析 / = 知识纲要；想先在 HTML 里改语气，改完收回 typ：
+#    python scripts/gen_typ_body.py --root . --apply
 
 # 2. 一次写完整讲的易错点（别一题一次编辑）
 python scripts/set_warns.py --root . --check            # typ 已有 / 草稿 / 待写 / 成品
 cat warns.md | python scripts/set_warns.py --root . --stdin
 #    warns.md 的格式：`## A1234` 分题，下面每行一条
 
-# 3. 收尾一条命令：回写 typ → 从 typ 重建 → 校验 → typst 编译（数秒）
+# 3. 收尾一条命令：回写 typ → 从 typ 重建 → 校验 → typ 语法检查（数秒）
+#    默认只交付 HTML；要 PDF 请明确说，再跑 iterate.py --pdf
 python scripts/finish.py --root .
 python scripts/finish.py --root . --full                # 含浏览器层与联系图
 ```
@@ -121,7 +124,7 @@ python scripts/iterate.py --pages 7,13   # 细看某几屏
 python scripts/gen_typ_back.py --root . --apply   # 页面易错点 → typ 的 #warn
 python scripts/bootstrap.py --root . --force      # 从 typ 重建（覆盖前备份）
 python scripts/iterate.py --fast                  # 必须仍全绿
-typst compile 课堂笔记.typ
+python scripts/finish.py --root .                 # 或一条命令收尾；只交付 HTML
 ```
 
 </details>
@@ -163,6 +166,7 @@ oi-classnote-html/
 │   ├── gen_typ_draft.py              ★ v15.2：brief → typ 正文草稿；v15.12 起 `--apply` 直接插入
 │   ├── gen_typ_back.py               ★ v15.6：页面里的易错点 → typ 的 #warn（备份 + 跳过已有）
 │   ├── set_warns.py                  ★ v15.8：一份 Markdown 一次写完整讲的易错点（--check 看状态）
+│   ├── gen_typ_body.py               ★ v15.40：页面题卡正文 → typ 的 === 思路分析（HTML 写、typ 存）
 │   ├── set_texts.py                  ★ v15.20：qtag/副标题/图注/首屏 sub 存进 overrides.json（重建不丢）
 │   ├── finish.py                     ★ v15.9：收尾一条命令（构建→回写→重建→校验→编译）
 │   ├── build.py                      配置驱动组装；漏图 exit(1)

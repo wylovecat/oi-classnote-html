@@ -663,6 +663,8 @@ def main():
     ap.add_argument('--root', default='.')
     ap.add_argument('--build-dir', default='.build')
     ap.add_argument('--force', action='store_true', help='覆盖已存在的分段文件')
+    ap.add_argument('--force-hand', action='store_true',
+                    help='连「手写正文」也覆盖（默认拒绝，见 hand 判据的注释）')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--prefill', action='store_true',
                     help='把 typ 的「思路分析」正文与 #warn 块预填进题卡（v14）。'
@@ -959,6 +961,37 @@ def main():
     if existing and not a.force:
         sys.exit('这些文件已存在，不覆盖（确实要重建请加 --force）：\n  %s\n'
                  '→ 想只补配置可以手工改 build.json。' % '\n  '.join(existing))
+    # 手写正文保护（v15.40）。算法五第 13 讲实测：正文直接写进了 part3/part4，
+    # 一次 `finish.py`（内部 `bootstrap --force`）就把 6.8 KB 冲回 627 字节——
+    # 备份是有的，但人是**事后**才发现，白丢半小时。
+    # 判据取「可见字数明显比这次生成的更多」：正常的预填重建两边几乎相等，
+    # `set_warns` 写进去的 2~4 条易错点只多几十字，不会误触（阈值留了 600 字）。
+    # 命中了就**整批不写**，不留半新半旧的目录，并给出三条出路。
+    hand = []
+    for f in existing:
+        old_s = read(os.path.join(bdir, f))
+        old_t = len(re.sub(r'\s+', '', re.sub(r'<[^>]+>', '', old_s)))
+        new_t = len(re.sub(r'\s+', '', re.sub(r'<[^>]+>', '', files[f])))
+        if old_t > new_t + 600 and old_t > new_t * 1.25:
+            hand.append((f, old_t, new_t))
+    skip = set()
+    if hand:
+        if a.force_hand:
+            print('! --force-hand：手写分段会被按 typ 重建（已备份）：%s'
+                  % '、'.join(h[0] for h in hand))
+        else:
+            # 不整批中止（那会让 finish 在这类讲次上永远跑不通），而是**保留**
+            # 这几个文件、其余照常重建。页面不会丢内容；代价是 typ 的改动进不了
+            # 这几个文件——所以提示里必须说清，别让人以为「重建过了」。
+            skip = {h[0] for h in hand}
+            detail = chr(10).join('  %-14s %5d 字（按 typ 重建只有 %d 字）'
+                                  % (h[0], h[1], h[2]) for h in hand)
+            print('! 保留手写分段（按 typ 重建会把它们冲掉）：')
+            print(detail)
+            print('  → 这些文件里是**页面独有的正文**：typ 的改动不会反映到它们；')
+            print('    想把它们收回 typ：gen_typ_body.py --root . --apply（题卡）')
+            print('    确实要丢弃：bootstrap --force --force-hand')
+
     # `--force` 会把分段整份重建。分段里可能有**只存在于 HTML 的内容**
     # （手改的图注、题意语气、还没回写 typ 的易错点）——直接覆盖就是静默丢失。
     # 重建前先把将被覆盖的文件拷到 `.build/backup/<时间戳>/`，至少能找回。
@@ -978,8 +1011,10 @@ def main():
         print('  %-20s （从 assets 复制）' % '/'.join(COPY_CSS))
         return 0
 
-    for f, s in files.items():
-        write(os.path.join(bdir, f), s)
+    for f, seg in files.items():
+        if f in skip:
+            continue
+        write(os.path.join(bdir, f), seg)
     write(os.path.join(bdir, 'build.json'),
           json.dumps(cfg, ensure_ascii=False, indent=2) + '\n')
     for c in COPY_CSS:

@@ -13,7 +13,9 @@
 1. `gen_typ_back.py --apply`：页面上的易错点 → typ 的 `#warn`（草稿会拒绝回写）；
 2. `bootstrap.py --force`：从 typ 重建页面（覆盖前自动备份到 `.build/backup/`）；
 3. `iterate.py`（默认 `--fast`，`--full` 时带浏览器层与联系图）：必须全绿；
-4. `typst compile 课堂笔记.typ`（装了 typst 才跑）：验证回写出来的 Typst 合法。
+4. `typst compile` 到 `.build/_typcheck.pdf`（装了 typst 才跑）：验证回写出来的
+   Typst 合法，**检查完立即删除**——交付物只有 HTML，默认不留 PDF
+   （用户明确要打印时才用 `iterate.py --pdf`）。
 
 任何一步红就停，并打印该步的关键输出——**顺序本身是判据**：先回写再重建，
 才能证明「页面能从 typ 重建出来」。
@@ -32,11 +34,6 @@ import shutil
 import subprocess
 import sys
 import time
-
-try:                                   # Windows 控制台默认 GBK：print("✓/✗") 会抛 UnicodeEncodeError
-    import _console; _console.utf8()    # noqa: E402 —— 见 _console.py 的说明
-except ImportError:                     # 单独拷走某个脚本时退化为无操作
-    pass
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -73,46 +70,6 @@ def main():
         sys.exit('还没有 %s/build.json —— 先跑 bootstrap.py' % a.build_dir)
 
     py = sys.executable
-
-    # 反解工作区（接手「已有成品 HTML、没有 .build」的讲次，见 SKILL.md v15.34）：
-    # 这种 .build/build.json 里没有 `typ` 键——它不是 bootstrap 生成的那套 schema，
-    # 而是从成品反解出来的（parts 已含渲染好的内容，自带 `<build>/build.py`）。
-    # 此时 bootstrap --force 会用 TODO 骨架覆盖手写正文、iterate 也会因 build.json
-    # 缺 typ 直接 KeyError（v15.34 实测）。故走一条只依赖 local build.py +
-    # gen_typ_back + verify 的收尾链。
-    try:
-        import json as _json
-        with open(os.path.join(root, a.build_dir, 'build.json'), encoding='utf-8') as _f:
-            _cfg = _json.load(_f)
-    except Exception:                  # noqa: BLE001
-        _cfg = {}
-    _local_build = os.path.join(root, a.build_dir, 'build.py')
-    if 'typ' not in _cfg and os.path.exists(_local_build):
-        if a.dry_run:
-            print('会跑（反解工作区）：build.py → gen_typ_back --apply → verify → typst')
-            return 0
-        print('=== finish（反解工作区）：%s ===' % root)
-        run('构建', [py, _local_build], root)
-        ok, out = run('回写', [py, os.path.join(HERE, 'gen_typ_back.py'),
-                               '--root', root, '--build-dir', a.build_dir,
-                               '--apply'], root)
-        if '还是草稿' in out:
-            print(out.strip())
-            sys.exit('还有易错点是草稿：先改写成 ①②③')
-        cand = [p for p in glob.glob(os.path.join(root, '*课堂笔记*.html'))
-                if not os.path.basename(p).startswith('.')]
-        if not cand:
-            sys.exit('构建后找不到 *课堂笔记*.html')
-        product = sorted(cand, key=os.path.getmtime)[-1]
-        run('校验', [py, os.path.join(HERE, 'verify.py'),
-                     os.path.basename(product), '--typ', '课堂笔记.typ'], root)
-        typst = shutil.which('typst')
-        if typst:
-            run('编译', [typst, 'compile', '课堂笔记.typ',
-                        os.path.join(a.build_dir, '_finish.pdf')], root, allow_fail=True)
-        print('收尾完成（反解工作区）')
-        return 0
-
     steps = [
         # 先构建一次：把刚改过的分段**落成页面**，回写才有东西可读。
         # 不先构建的话，`gen_typ_back` 读到的是上一次的产物——要么是草稿、要么是旧文案。
@@ -126,9 +83,9 @@ def main():
                 '--build-dir', a.build_dir] + ([] if a.full else ['--fast'])),
     ]
     typst = shutil.which('typst')
+    typ_tmp = os.path.join(a.build_dir, '_typcheck.pdf')
     if typst:
-        steps.append(('编译', [typst, 'compile', '课堂笔记.typ',
-                             os.path.join(a.build_dir, '_finish.pdf')]))
+        steps.append(('编译', [typst, 'compile', '课堂笔记.typ', typ_tmp]))
 
     if a.dry_run:
         print('会跑：')
@@ -155,6 +112,12 @@ def main():
     typst_state = '跳过（未装）' if not typst else '✓'
     if typst:
         ok_c, out_c = run('编译', steps[4][1], root, allow_fail=True)
+        # 只做语法检查：临时 PDF 立刻删（交付物只有 HTML；要 PDF 走 iterate --pdf）
+        try:
+            if os.path.exists(typ_tmp):
+                os.remove(typ_tmp)
+        except OSError:
+            pass
         if not ok_c:
             # 依赖包缺失/版本不存在，与「回写出来的 typ 语法对不对」无关：
             # 真实讲次里 `@preview/figment:0.14.0` 就不在 registry 里了（v15.21）。
@@ -168,6 +131,7 @@ def main():
             else:
                 print(out_c[-1200:])
                 sys.exit('typst 编译失败——回写出来的 typ 语法有问题')
+
 
     product = ''
     cand = [p for p in glob.glob(os.path.join(root, '*课堂笔记*.html'))

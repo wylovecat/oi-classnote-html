@@ -2776,67 +2776,120 @@ await Promise.all([...document.images].map(i => i.decode().catch(() => {})));
 包围盒看到的是一块；拿包围盒比，就会持续报警。
 
 
-### A20 图件深色代码块里，裸标识符「深底深字」（v15.34 新增）
+### C50 浏览器起不来：`launch()` 不读 `OI_CHROME`，也不认非标准目录名（v15.34 新增）
 
-`figure.dv pre` 已经把整块代码的文字色设成 `--code-ink`（浅），但**后面又有一条**
-`figure.dv pre code{…color:var(--ink)}`（`--ink` 是正文**深色**文本色）。`<code>`
-里那些裸标识符（`dfs`、`u`、`dp`——没有被 `<span class="k">` 包起来的文本）就退回
-深色 → 深底深字，整段代码只剩关键字（`.k` 色）和注释（`.c` 色）看得见。
+**症状**（同一台机器，三个入口三种说法）：
 
-算法六第 12 讲实测：`dfs-backtrack-merge` 图件里 `void dfs(int u,int f) {` 一句，
-只有 `void`/`int` 亮着，`dfs u f` 全黑。**5e 判据抓不到**（它只查
-`background:none`），**browser_check 对比度也抓不到**（它量的是 `pre` 自身的
-color，是浅的；字其实在 `code` 子元素里，computed color 是深的）。
+```
+doctor.py         ✗ chromium 缺（…\browsers\chromium-1223\chrome-win64\chrome.exe 不存在）
+browser_check.py  Error: Executable doesn't exist at …\chromium_headless_shell-1223\…
+to_pdf.py --pdf   找不到 Chromium（请用 --chrome 或设置 OI_CHROME）
+```
 
-- **判据**：`verify.py` 5e-2 —— 有 `pre>code` 且存在
-  `figure.dv pre{background:var(--code-bg…)}`（深色 pre）时，任何
-  `figure.dv pre code{…color:var(--ink…)}` 都判红。
-- **修法**：把那条规则的 `color` 改成 `inherit`（让 `code` 继承 `pre` 的浅色；
-  浅色 `pre.code` 则继承它自己的 `#1f2327`，两边都对）。
-- **反向测试**：`regress.py` 的「图件代码块深色字」注入
-  `figure.dv pre code{color:var(--ink)}`，必须变红。
+而磁盘上 `browsers/chromium-1226/` 与 `chromium_headless_shell-1226/` 都完好、
+`DEPENDENCIES_VALIDATED` 也在。设 `OI_CHROME` 也没用——`p.chromium.launch()` 根本不读它。
+
+**根因**：playwright 的 `launch()` 按**库里自带的版本号**拼目录，
+`browsers/chromium-<rev>/` 与 `chromium_headless_shell-<rev>/`（无头模式优先找后者）。
+宿主升过浏览器、或换过 playwright 版本时，`rev` 两边对不上，
+`PLAYWRIGHT_BROWSERS_PATH` 指对了目录也白搭。`doctor` 的探针问的是同一个
+`executable_path`，所以一起错。`find_chrome()` 里「先问 playwright」这一步（C35）
+也因此退化成「永远拿不到」。
+
+**修法**：每个入口一份 `_find_chrome()` + `_launch(p)`，取**第一个真实存在的文件**：
+
+```python
+cands = [os.environ.get('OI_CHROME')]
+for b in (os.environ.get('PLAYWRIGHT_BROWSERS_PATH'),
+          '~/.office-raccoon/agent/browsers', '~/AppData/Local/ms-playwright'):
+    for pat in ('chromium-*/chrome-win64/chrome.exe',
+                'chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe'):
+        cands += sorted(glob.glob(os.path.join(b, pat)), reverse=True)   # 版本号大的在前
+exe = next((c for c in cands if c and os.path.exists(c)), None) or playwright_executable_path()
+```
+
+- `browser_check` / `screen_preview` / `iterate` / `fig_preview` 用 `_launch(p)`；
+- `to_pdf.find_chrome()` 复用同一套候选（异步 `launch` 前再兜一次）；
+- `doctor.probe()` 找不到的时候也按磁盘扫一遍，否则它会**持续误报缺浏览器**。
+
+`reverse=True` 不只是「取最新」：没有排序时 `sorted()` 会拿到 `chromium-1000` 这类
+旧目录，一样起得来但版本可能不匹配。
+
+**反向测试**：`env -u OI_CHROME` 跑 `iterate.py` 全绿（9.9 s，含浏览器层与联系图）；
+`--pdf` 也跑通（18.1 s，7 张图 / 0 越界 / 半空页 0）。这两个例子说明**不靠环境变量**。
+
+### C51 `console` 事件的 `text` 是属性，不是方法——判据对任何页面都红（v15.34 新增）
+
+**症状**：`browser_check` 第 0 组永远红，但报的不是真错误：
+
+```
+无 JS 错误   ✗  ['console: <bound method text of <ConsoleMessage type=error
+                  text=Failed to load resource: the server responded with a status of 404 …>>']
+```
+
+**根因**：playwright Python 里 `ConsoleMessage.text` 在同步 API 上是**属性**
+（`Text` 基类把 JS API 的 `text()` 包成 property），而 `ConsoleMessageImpl.text` 是方法。
+写成 `m.text` 得到的是 bound method；字符串化之后就是上面那一串。
+这个 404 本身是 `favicon.ico`——服务根没有它是常态，不是页面缺陷。
+
+**修法**：`m.text` 取到值后 `isinstance(t, str)` 才采信；`location.url` 或文本里含
+`favicon` 的直接跳过。**别顺手把「所有 404」都忽略**——图片/脚本 404 是真缺陷。
+
+**为什么值得记**：这条判据的失效方式是「永远红、但不是因为页面坏」。
+和 C25 / C45 正好相反——那两条是**永远绿**。两种都让「机器全绿」失去意义，
+但方向相反，排查时要先问一句「它是从来不响，还是每次都响」。
 
 
-### C50 「标签挂错节点」几何判据看不见：`dp=17` 印在别的节点底下（v15.34 新增）
 
-一个节点的 dp 标注在源码里写成 `text-anchor="start" x="224"`，而这个节点其实在
-`cx="350"`——于是两个标签都挤到相邻节点下面，视觉上成了「dp=1p=17」的乱码。
-`fig_preview` 的「文字不互相压住」**不响**（两个标签各在自己的包围盒里，只是
-**位置都错**），`browser_check` 的 SVG 越界也不响（都在框内）。
+## E 类：真机/容器里打不开（不是标准浏览器的问题）
 
-- **为什么机器判不了**：判「这段文字该属于哪个节点」需要语义（知道它是 dp 还是
-  a、还是叶子标记），几何上只能量「离最近节点多远」——而 `a=-1` 这类合法标注
-  本来就离节点远，硬加会误报一片。
-- **处置**：`fig_preview` 联系图**逐图**看一遍仍是必要步骤（尤其例题的树图）；
-  发现标注错位就把 `text` 的 `x` 改回对应节点的 `cx`。
-- **教训**：这是「几何全绿 ≠ 图对」的又一例（C25 / C45 / C49 同族）。
+### E1 微信打开 .html 只剩纯文字：样式整段被丢掉
 
+**现象**：同一份产物，Chrome 里逐元素比对全部正常，`verify` / `browser_check` 全绿；
+发到微信里点开附件，只有文字，配色、卡片、目录全没了。
 
-### D37 接手一讲：只剩一份成型 `*_.html`、`.build/` 丢了（v15.34 新增）
+**根因（对比实验确认，不是推测）**：微信打开 `.html` 附件走的是受限的「文件预览」，
+不是完整浏览器。两个因素各自都能让整段样式被丢弃：
 
-周六 1720 算法六第 12 讲接手时，目录里只有 `算法六_12课堂笔记_.html`（注意末尾
-那个下划线，是上一次自动化的备份），`.build/`、`.recap/` 都没了。可同班第 10、
-11 讲都是「`算法六_NN课堂笔记.html` + `.build/`」——规范产物应当带工作区；而这份
-HTML 内容已到「讲透档」、`verify` 只差板书放大注入件一项。
+| 因素 | 表现 | 处理 |
+| --- | --- | --- |
+| `<style>` 出现**多份** | 只认第一份，后面的（或整段）被丢掉 | 合并成一份 |
+| 样式**注释里出现 `<style>` 之类的标签字样** | 解析器把它当标签，整段样式被吞 | 注释整体去掉 |
 
-**做法：以成型 HTML 为内容真源，反解出 `.build`，再走一遍构建（不重算图/代码/SVG）。**
-1. 一刀切：`<style>` 内容 → `.build/style.css`；`<script>` 内容 → `.build/app.js`；
-   `<body>` 按 `<section class="part" id="partN">` 切成 template（首屏/目录/PART1）
-   + `part2/3/4` + footer。
-2. 写一个**极简本地 `build.py`**：拼 parts → 替换 `/*__CSS__*/`、`/*__JS__*/` →
-   在最后一个 `</body>` 前注入 `assets/zoom.html`。**parts 里已是渲染好的成品**，
-   重算图/代码/SVG 只会变样，别做。
-3. `build.json` 不带 `typ/svg/images` 键（这也是「反解工作区」的识别标志）；
-   `finish.py` 自 v15.34 起据此走 local build.py → `gen_typ_back` → `verify` → `typst`。
+典型触发点就在生成器自己身上：`gen_figure_css.py` 的头部注释写着
+「来源：`<纪要>.html` 的 `<style>`」。这一行在 Chrome 里完全无害，
+在微信里足以让全页失去样式。
 
-**两个坑**：
-- **`<script>` 切片别把开标签长度算进去**：用
-  `html.index("<script>") + len("<script>")` 当正文末尾，会让 part4 尾部多出一个
-  `<script>`，footer 再加一个 → 变成 `<script><script>`，浏览器报
-  `Unexpected token '<'`。`browser_check` 的「无 JS 错误」那条会抓（说明它值钱）。
-- **`--out` 给 `.png` 文件路径**：`screen_preview.py` 原来一律当目录，会建出
-  `contact.png/contact.png`。v15.34 起识别 `.png` 后缀当文件。
+**修法（v15.37，落在 `build.py`，不在产物上手工改）**：
 
+- `wechat_safe(page)` 在落盘前把全部 `<style>` 合并成一份；
+- CSS 注释用**扫描器**去掉（跟踪 `'` / `"`，跳过 `url("a/*b.css")` 这类字符串），
+  不按花括号切分——注释里的 `{` `}` 正是「变量块被当成注释吞掉」的来源；
+- HTML 注释一并去掉（对读者没有信息，却可能在受限环境里被误读）；
+- `verify.py` 第 5 组新增两条硬判据：**样式块唯一**、**样式内无标签字样**；
+  `regress.py` 新增「微信样式」一格（注入第二份 `<style>` + 标签字样，必须判红）。
+
+**踩过的弯路，别再走一遍**：曾怀疑深色模式冲突、`var()` 不被支持、CSS 体积达上限，
+逐个实验后全部推翻；其中一次改深色主题还把整页改白了。**先比文件本身的结构
+（几份样式、注释里有什么、多大），再谈特性支持。**
+
+**两条纪律**：
+
+1. **校验对象是发出去的那一份**。手边带注释的调试版全绿没有意义——学生拿到的是分发版，
+   判据就该盯着分发版（现在 `build.py` 直接产出干净版，两者合一）。
+2. **改模板只改内容段**。覆盖 `template.html` 时整份重写会丢 `<head>` 外壳，
+   目录、meta、样式入口一起消失。自查两条：页面里有没有 `<head>`、有没有目录。
+
+**同族的几个静默问题**（都表现为「页面不报错、脚本全绿」）：
+变量展开顺序写反（写死的浅色盖掉深色主题）、深色样式被注到 `<style>` 之外、
+`VAR_ALIAS` 少一批色变量（箭头线 / 代码边框无声消失）、CSS 注释里出现花括号。
+处理原则一致：**从生成端修，并在 `verify.py` 里留一条能对坏文件开火的判据。**
+
+### 验证清单补两条
+
+- [ ] 产物里 `<style>` **只有一份**（`verify` 的「样式块唯一（微信预览）」）
+- [ ] 样式里没有 `<` 开头的标签字样（`verify` 的「样式内无标签字样（微信预览）」）；
+      发微信前用手机实际打开一次附件，确认不是纯文字
 
 ## 验证清单（交付前逐条打勾）
 

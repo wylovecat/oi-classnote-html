@@ -72,12 +72,56 @@ import _pagewait  # noqa: E402 —— 等图片解码/字体就位，**带超时
 # playwright 放在 `_deps.ensure()` 之后导入：ensure() 可能 `os.execv` 换解释器，
 # 顶部导入会在换之前就 ModuleNotFoundError（v15.33，browser_check 同因）。
 from playwright.sync_api import sync_playwright  # noqa: E402
+# ---- Chromium 定位：每个入口一份（skill 的纪律是「脚本可见」，不新增共享模块）----
+# 根因（2026-12 实测）：playwright 的 chromium.launch() 不读 OI_CHROME，也不按
+# PLAYWRIGHT_BROWSERS_PATH 里的非标准目录名找——它按**自己的版本号**拼
+# browsers/chromium-<rev>/ 与 chromium_headless_shell-<rev>/。本机 playwright 的
+# rev 是 1223、实际装的是 1226，于是启动直接报 Executable doesn't exist。
+# 取「第一个真存在的文件」：OI_CHROME → 磁盘上的 playwright 目录（版本号大的在前）
+# → 问 playwright 自己；全都没有才让它自己报错。
+def _find_chrome():
+    import glob
+    cands = []
+    env = os.environ.get('OI_CHROME')
+    if env:
+        cands.append(env)
+    bases = [os.environ.get('PLAYWRIGHT_BROWSERS_PATH'),
+             os.path.expanduser('~/.office-raccoon/agent/browsers'),
+             os.path.expanduser('~/AppData/Local/ms-playwright')]
+    pats = ['chromium-*/chrome-win64/chrome.exe', 'chromium-*/chrome-linux64/chrome',
+            'chromium-*/chrome-linux/chrome',
+            'chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe',
+            'chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell']
+    for b in bases:
+        for pat in pats:
+            if b:
+                cands += sorted(glob.glob(os.path.join(b, pat)), reverse=True)
+    for c in cands:
+        if c and os.path.exists(c):
+            return c
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            pth = pw.chromium.executable_path
+        if pth and os.path.exists(pth):
+            return pth
+    except Exception:                     # noqa: BLE001
+        pass
+    return None
+
+
+def _launch(p, headless=True, **kw):
+    exe = _find_chrome()
+    if exe and 'executable_path' not in kw:
+        kw['executable_path'] = exe
+    return p.chromium.launch(headless=headless, **kw)
+
 
 
 def _shoot(url, width, tile, full):
     """自己启动浏览器截一张全页图（**没有** browser_check 的截图可复用时走这条）。"""
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = _launch(p)
         pg = b.new_page(viewport={'width': width, 'height': tile})
         pg.goto(url, wait_until='load')
         # 给图片解码与字体留时间：板书是内联 base64，解码要几十毫秒。
@@ -108,19 +152,14 @@ def main():
     ap.add_argument('--max-tiles', type=int, default=40)
     a = ap.parse_args()
 
-    # `--out` 既可给目录（默认 .build/preview，联系图写到 <out>/contact.png），
-    # 也可直接给一个 .png 文件路径——后者若被当成目录，会建出
-    # `contact.png/contact.png` 这样的怪路径（v15.34 实测踩到）。
-    out_is_file = a.out.lower().endswith('.png')
-    out_dir = (os.path.dirname(a.out) or '.') if out_is_file else a.out
-    os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(a.out, exist_ok=True)
     if a.from_shot:
         # 复用 browser_check 已经截好的整页图：本轮 iterate 里的浏览器只启动一次。
         full = a.from_shot
         keep = True
         h = Image.open(full).height
     elif a.url:
-        full = os.path.join(out_dir, '_screen_full.png')
+        full = os.path.join(a.out, '_screen_full.png')
         keep = False
         h = _shoot(a.url, a.width, a.tile, full)
     else:
@@ -153,7 +192,7 @@ def main():
     for i, im in enumerate(ims):
         r, c = divmod(i, cols)
         sheet.paste(im, (gap + c * (a.thumb + gap), gap + r * (th + gap)))
-    out = a.out if out_is_file else os.path.join(a.out, 'contact.png')
+    out = os.path.join(a.out, 'contact.png')
     sheet.save(out)
 
     print('屏幕联系图：%s（%d 屏 → %d 列 × %d 行，%dx%d）'

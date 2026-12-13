@@ -53,6 +53,52 @@ except Exception as _e:      # _deps 自己出问题时别把脚本一起带崩
     print('! _deps 自检异常：%s' % _e)
 
 
+def _find_chrome():
+    """第一个真存在的 Chromium（含 headless shell）。见 _launch 的说明。"""
+    import glob
+    cands = []
+    env = os.environ.get('OI_CHROME')
+    if env:
+        cands.append(env)
+    bases = [os.environ.get('PLAYWRIGHT_BROWSERS_PATH'),
+             os.path.expanduser('~/.office-raccoon/agent/browsers'),
+             os.path.expanduser('~/AppData/Local/ms-playwright')]
+    pats = ['chromium-*/chrome-win64/chrome.exe', 'chromium-*/chrome-linux64/chrome',
+            'chromium-*/chrome-linux/chrome',
+            'chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe',
+            'chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell']
+    for b in bases:
+        for pat in pats:
+            if b:
+                cands += sorted(glob.glob(os.path.join(b, pat)), reverse=True)
+    for c in cands:
+        if c and os.path.exists(c):
+            return c
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            pth = pw.chromium.executable_path
+        if pth and os.path.exists(pth):
+            return pth
+    except Exception:                     # noqa: BLE001
+        pass
+    return None
+
+
+def _launch(p, headless=True, **kw):
+    """p.chromium.launch()，但带上**真存在**的 executable_path。
+
+    playwright 的 launch() 不读 OI_CHROME，也不按 PLAYWRIGHT_BROWSERS_PATH 里的
+    非标准目录名找——它按自己的版本号拼 chromium-<rev>/ 与
+    chromium_headless_shell-<rev>/。宿主装的 rev 与 playwright 的 rev 不同时
+    （实测 1223 vs 1226），启动直接报 Executable doesn't exist。
+    """
+    exe = _find_chrome()
+    if exe and 'executable_path' not in kw:
+        kw['executable_path'] = exe
+    return p.chromium.launch(headless=headless, **kw)
+
+
 def find_chrome():
     """优先用环境变量，其次问 playwright，最后在常见 browsers 目录里找最新版。
 
@@ -174,7 +220,7 @@ async def run(args, chrome):
     t0 = time.time()
     async with async_playwright() as p:
         browser = await p.chromium.launch(
-            executable_path=chrome,
+            executable_path=chrome or _find_chrome(),
             args=['--font-render-hinting=none', '--disable-lcd-text'],
         )
         try:

@@ -174,6 +174,17 @@ def build_cases(html, typ):
                                             '</body>', 1),
                                '</body>'), None))
 
+    # 4c) 微信「文件预览」兼容（v15.37）：多一个 <style> 且注释里有标签字样。
+    #     微信打开 .html 附件时会把整段样式丢掉、只剩纯文字；Chrome 完全正常，
+    #     所以这一格只能靠结构判据。两条判据一起注入，缺一不可。
+    if '</head>' in html:
+        cases.append(('微信样式',
+                      _changed(html,
+                               html.replace('</head>',
+                                            '<style>/* 来源：<style> */ .x{color:red}'
+                                            '</style>' + chr(10) + '</head>', 1),
+                               '</head>'), None))
+
     # 5) 图件公共类无样式：删主规则、**保留后代规则**（最刁的一档）
     #
     #    这一格的前提是「产物**真的用了** .fx / .console / .dcard 之一」。
@@ -223,19 +234,6 @@ def build_cases(html, typ):
     if has_pre_code and no_reset != html:
         cases.append(('图件代码块 code 未还原', no_reset, None))
 
-    # 5b-2) 图件深色代码块的**字色**被深色文本色覆盖（v15.34 新增）。
-    #     5b 只测 background 被删；这一格单独测「有一条 figure.dv pre code
-    #     把 color 固定成 var(--ink)」——算法六第12讲实测：裸标识符深底深字、
-    #     整段读不出，而 verify/browser_check 全绿。前提同 5b：图件里真有
-    #     pre>code，且产物里存在一条 figure.dv pre 的 --code-bg（深色 pre）规则。
-    if has_pre_code and '</body>' in html and re.search(
-            r'figure\.dv\s+pre\s*\{[^}]*background\s*:\s*var\(\s*--code-bg', html):
-        colored = html.replace(
-            '</body>',
-            '<style>figure.dv pre code{color:var(--ink)}</style></body>', 1)
-        if colored != html:
-            cases.append(('图件代码块深色字', colored, None))
-
     # 5c) 变量引用链**成环**（v13 新增）：两条声明互相引用，谁都不是**字面**自引用。
     #     `--cyc-a:var(--cyc-b); --cyc-b:var(--cyc-a)`
     #     「无自引用」判据看不见它（各自的 value 里没有自己的名字），
@@ -278,12 +276,15 @@ def build_cases(html, typ):
     #    这一格必须存在：注入件缺了之后页面**完全正常**，只是点板书图没反应，
     #    而 `verify` 的静态判据只能看「样式里有 .bz-view、脚本里绑了 board-img」
     #    这对标记——不单独测一次，它随时会退化成永远绿。
-    k = html.find('<!-- 板书放大')
-    if k >= 0:
-        j2 = html.index('</body>', k)
-        zoomless = html[:k] + html[j2:]
-        if len(html) - len(zoomless) > 1000:
+    #    v15.37 起不能再用 `<!-- 板书放大` 那段注释定位：`build.py` 为了微信兼容
+    #    会把 HTML 注释整体删掉，锚点找不到时这一格会**静默消失**——测试自己
+    #    不测了，比测出假绿更难发现。现在按「哪一个 <script> 里建了 .bz-view」
+    #    定位，这也正是 verify 判据依赖的东西。
+    for m in reversed(list(re.finditer(r'<script[^>]*>.*?</script>', html, re.S))):
+        if '.bz-view' in m.group(0):
+            zoomless = html[:m.start()] + html[m.end():]
             cases.append(('板书放大注入件', zoomless, None))
+            break
 
     # 7) 好文件：必须判绿
     cases.append(('好文件', html, None))

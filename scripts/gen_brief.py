@@ -124,15 +124,21 @@ def recap_sections(recap_html):
     # **比 h2 高一层**。只认 h2/h3 时整份纪要的层级是平的，于是「ST 表（稀疏表）」
     # 这一组（长度维 / 工作台 / 模板实现要点）没法整组归到 ST 表那道题上，
     # 只能靠正文里的词去猜——而「区间最值」这种词会把整整三节拉到 A0669 去（v15.2 实测）。
-    pat = re.compile(r'(<div[^>]*class="[^"]*part-head[^"]*"[^>]*>.*?</div>'
+    # 纪要生成器有两种分节标记（实测都出现过）：
+    #   `<div class="part-head"><b>Part 2</b><span>快速幂</span></div>`（旧）
+    #   `<div class="part-label">Part 1 · 作业讲评：上学问题</div>`（新）
+    # 只认前者时，算法五第 13 讲的 Part 1/2/3 **整层消失**，所有 h2 都挂在
+    # 文档标题下，被第一道题「吸」过去（brief 里三道题的原文全是第一题的）。
+    pat = re.compile(r'(<div[^>]*class="[^"]*(?:part-head|part-label)[^"]*"[^>]*>.*?</div>'
                      r'|<h[123][^>]*>.*?</h[123]>)', re.S)
     for chunk in pat.split(recap_html or ''):
-        mp = re.match(r'<div[^>]*class="[^"]*part-head[^"]*"[^>]*>(.*?)</div>',
+        mp = re.match(r'<div[^>]*class="[^"]*part-(?:head|label)[^"]*"[^>]*>(.*?)</div>',
                       chunk, re.S)
         if mp:
             title = re.sub(r'<[^>]+>', ' ', mp.group(1))
             title = re.sub(r'\s+', ' ', title).strip()
             title = re.sub(r'^Part\s*\d+\s*', '', title).strip()   # 去掉「Part 2」前缀
+            title = title.lstrip('·-—:：,.、 ').strip()             # 再去掉分隔符
             cur = {'level': 'h1', 'title': title, 'text': '', 'raw': ''}
             out.append(cur)
             continue
@@ -201,15 +207,27 @@ def assign_sections(sections, questions):
       · 按概念组织：「Part 3 ST 表（稀疏表）」下面 4 节全都不带题名 →
         只要 PART 标题能对上题名，整组随它。
     """
-    stack = []                      # [(层级, 题号)]
+    stack = []                      # [(层级, 题号, 是否强命中)]
     for sec in sections:
         lv = LEVEL.get(sec['level'], 9)
         while stack and stack[-1][0] >= lv:
             stack.pop()
-        parent = stack[-1][1] if stack else None
+        # 只有**强命中**（标题里真有题名 / 规范化后互相包含）才向下传。
+        # 弱命中（只靠中文二元组）传下去会把「Dijkstra：稳定的单源最短路」
+        # 整节判给「单源最短路径」那道题——理论小节连带七八张图全进错卡
+        # （算法五第 13 讲实测：8/10 张图落到 A0957）。
+        parent = next((q for _lv, q, strong in reversed(stack) if strong and q), None)
         q, sc = _title_score(sec['title'], questions)
         sec['q'] = q if sc >= 2 else parent
-        stack.append((lv, sec['q']))
+        # 向下传题号还要求**标题里真有题名**（规范化后包含）。
+        # 只看分数会误传：`Dijkstra：稳定的单源最短路` 与 `单源最短路径（标准版)`
+        # 共享「单源 / 最短路」几个二元组，分数够 4，于是整节理论（贪心 / 演示 /
+        # 堆优化 / 疏密取舍 + 4 张图）都被判给那道模板题。标题里没有题名 = 这是
+        # 概念小节，不该独占某道题。
+        strong = sc >= 3 and any(
+            len(norm_q(name)) >= 2 and norm_q(name) in norm_q(sec['title'])
+            for _q, name, _s in questions)
+        stack.append((lv, sec['q'], strong))
 
     # 第二轮：标题没中、也没有上层可随，就看**正文**里有没有题名。
     qlist = [(q, norm_q(name)) for q, name, _s in questions]
@@ -239,6 +257,30 @@ def assign_sections(sections, questions):
                 for sec in have[cand]:
                     sec.setdefault('borrow', []).append(q)
                 break
+    return sections
+
+
+def renumber_by_placement(sections, placed):
+    """用**页面上的事实**纠正归题（v15.39）。
+
+    算法五第 13 讲实测：纪要整份挂在「最短路：把问题等价转化为单源求解」这一个
+    H1 底下、题名只出现在 `**题意：Q 位同学的家 → 同一所学校**` 这种粗体行里
+    （不是标题），于是 `assign_sections` 把**所有**节都随 H1 归给了第一道 A1907——
+    brief 里 A0957 / A0959 / A0960 的「纪要原文」全是 A1907 的内容。
+    这不是「猜错」，是**把人引向写错题**，比空着更糟。
+
+    图在页面上的位置是已核对的事实（`placed_figures`），所以：某节挂着的图
+    **全部**落在同一张卡里、而这一节又不在那张卡里 → 按图改正。
+    只改「有图且一致」的节：一张图都没有的节不动（没有证据就别猜）。
+    """
+    for sec in sections:
+        cards = {placed[v] for v in re.findall(r'data-visual-id="([^"]+)"',
+                                              sec.get('raw') or '') if v in placed}
+        if len(cards) == 1:
+            q = cards.pop().upper()
+            if (sec.get('q') or '').upper() != q:
+                sec['why'] = 'placed'
+                sec['q'] = q
     return sections
 
 
@@ -510,6 +552,7 @@ def main():
     if recaps and not a.no_prose:
         secs_all = assign_sections(recap_sections(read(recaps[-1])), info['questions'])
         placed = placed_figures(root, bdir)      # figure id -> 题号（页面上的事实）
+        secs_all = renumber_by_placement(secs_all, placed)
         warn_cand = warn_candidates(secs_all, info['questions'])
         by_q = {}
         for sec in secs_all:
@@ -518,12 +561,17 @@ def main():
         L.append('## 纪要原文（按题归好，**改写成课堂语气**再贴进 typ）')
         L.append('')
         L.append('> 这几段就是从纪要里截的，公式、样例、数字都在。'
-                 '缺什么（课堂原话、易错点）自己补；`$…$` 之类残留要换掉。')
+                 '缺什么（课堂原话、易错点）自己补；`$…$` 之类残留要换掉。'
+                 '标着「按图落位归到本题」的节，是标题没写题名、'
+                 '靠卡里的图认出来的——整段里可能还有别的题的例子，删减后再用。')
         L.append('')
         for q, name, _sec in info['questions']:
             L.append('### %s %s' % (q, name))
             L.append('')
-            chunks = [(sec['title'], sec['text']) for sec in by_q.get(q, [])]
+            # 「按页面事实改正」的节要标出来：`G0/G1` 这种出现在多处即「另外讲的」，
+            # 人一眼就知道不能整段照抄（算法五第 13 讲踩到）。
+            chunks = [(sec['title'] + ('（按图落位归到本题）' if sec.get('why') == 'placed' else ''),
+                       sec['text']) for sec in by_q.get(q, [])]
             if not chunks:
                 # 兜底零：**借相邻题的小节**（标题和正文都没中时）
                 borrowed = [(sec['title'], sec['text']) for sec in secs_all

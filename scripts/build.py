@@ -25,7 +25,10 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 
 from PIL import Image
 
@@ -129,6 +132,167 @@ def img_tag(path, alt, max_w=1080, quality=86, cache_dir=None):
     b64 = base64.b64encode(raw).decode('ascii')
     return ('<img class="board-img" src="data:image/jpeg;base64,%s" alt="%s">'
             % (b64, html.escape(alt, quote=True)))
+
+
+
+def check_js_syntax(page):
+    """用 node --check 校验页面里每段脚本；返回 [(序号, 前两行错误), …]。
+
+    为什么值得做：纪要生成器偶尔会产出**少了 IIFE 开头**的脚本（算法四第 13 讲
+    实测三处），一段语法错误会让页面里**所有** Demo 静默失效——静态判据全绿，
+    只有 `browser_check` 报「无 JS 错误」时才看得出来，而那时已经写完一讲了。
+    在这里 fail-fast，错误信息直接指到第几段、第几行。
+
+    node 不在 PATH 上时返回 None（跳过，不阻塞构建）——这条是加分项，
+    不是硬依赖。
+    """
+    node = shutil.which('node')
+    if not node:
+        return None
+    errs = []
+    for i, m in enumerate(re.finditer(r'(?s)<script([^>]*)>(.*?)</script>', page), 1):
+        attrs, body = m.group(1), m.group(2)
+        if 'src=' in attrs:
+            continue
+        if 'json' in attrs.lower():           # ld+json 之类不是 JS
+            continue
+        suffix = '.mjs' if 'module' in attrs else '.js'
+        fd, tmp = tempfile.mkstemp(suffix=suffix)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(body)
+            r = subprocess.run([node, '--check', tmp], capture_output=True, text=True)
+            if r.returncode != 0:
+                lines = [ln.strip() for ln in (r.stderr or '').splitlines() if ln.strip()]
+                # 去掉「…	mpXXXX.js:2」这种临时路径行，只留错误类型与出错片段
+                keep = [ln for ln in lines if 'Error' in ln] or lines[1:2] or lines[:1]
+                errs.append((i, ' / '.join(keep)[:200]))
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    return errs
+
+
+# ---------------- 微信「文件预览」兼容（v15.37）----------------
+# 微信直接打开 .html 附件时不是完整浏览器，而是受限的「文件预览」环境：
+#   · 多个 <style> 块 → 只认第一份甚至整段样式被丢弃，页面只剩纯文字；
+#   · 样式注释里出现 `<style>` 这类标签字样 → 整段样式被当成标签吞掉。
+# 这两条都不是标准问题，Chrome 逐元素比对完全正常，静态/浏览器判据也不会红。
+# 所以产物在落盘前统一「压成一份、去掉注释」：学生拿到的那份就是最稳的那份。
+
+_QUOTE = "'\""
+
+
+def _strip_css_comments(css):
+    """去掉 CSS 注释，但跳过字符串里的同名片段（url("a/*b.css") 这类）。"""
+    out, i, n, q = [], 0, len(css), None
+    while i < n:
+        ch = css[i]
+        if q:
+            out.append(ch)
+            if ch == '\\' and i + 1 < n:
+                out.append(css[i + 1]); i += 2; continue
+            if ch == q:
+                q = None
+            i += 1; continue
+        if ch in _QUOTE:
+            q = ch; out.append(ch); i += 1; continue
+        if css.startswith('/*', i):
+            j = css.find('*/', i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        out.append(ch); i += 1
+    return ''.join(out)
+
+
+_HTML_COMMENT = re.compile(r'<!--(?!\[if\b).*?-->', re.S)
+
+
+def wechat_safe(page):
+    """合并全部 <style> 成一份、去 CSS 与 HTML 注释，返回 (新页面, 块数, CSS 长度)。
+
+    为什么必须合并且去注释：微信把 .html 当「文件预览」，样式块多份、
+    注释里出现 `<style>` 字样都会让整段样式被丢掉，页面只剩纯文字。
+    Chrome 下逐元素比对完全正常，所以只能在这里从产物层面根治。
+    """
+    blocks = list(re.finditer(r'<style[^>]*>(.*?)</style>', page, re.S))
+    if not blocks:
+        return _HTML_COMMENT.sub('', page), 0, 0
+    css = '\n'.join(_strip_css_comments(m.group(1)).strip() for m in blocks)
+    css = re.sub(r'\n{3,}', '\n\n', css)
+    first = blocks[0]
+    head = _HTML_COMMENT.sub('', page[:first.start()])
+    tail = page[first.end():]
+    for m in reversed(blocks[1:]):
+        tail = tail[:m.start() - first.end()] + tail[m.end() - first.end():]
+    tail = _HTML_COMMENT.sub('', tail)
+    return head + '<style>\n' + css + '\n</style>' + tail, len(blocks), len(css)
+
+
+def apply_overrides(page, bdir, info):
+    """把 `.build/overrides.json` 的短文本套到**成品**上（v15.40）。
+
+    为什么从 `scaffold` 挪到 `build`：这些短文本（qtag / PART 副标题 / 首屏 sub /
+    摘要 / 图注）只有 HTML 里有，`scaffold` 每次重建都会重算。原先只有
+    `bootstrap`（内部跑 scaffold）会套用覆盖，于是
+    「`set_texts` 写入 → `iterate --fast`」**看起来写成功了、页面却没变**——
+    算法五第 13 讲实测为此多跑了 3 轮，还误触了一次 `bootstrap --force` 把
+    手写分段冲掉。放到 build 里之后：覆盖是**产物层的最后一道**，
+    重建多少次都还在，`bootstrap --force` 也不再是「唯一生效路径」。
+
+    返回 (新页面, 命中数, 未命中列表)。未命中的要报出来，否则就是静默失效
+    （拼错题号 / PART 名写错，页面只会保持旧文案）。
+    """
+    p = os.path.join(bdir, 'overrides.json')
+    if not os.path.exists(p):
+        return page, 0, []
+    try:
+        ov = json.loads(read(p))
+    except ValueError:
+        print('! overrides.json 不是合法 JSON，忽略：%s' % p)
+        return page, 0, []
+
+    n, miss = 0, []
+
+    def sub1(pattern, repl, key):
+        nonlocal page, n
+        new, k = re.subn(pattern, repl, page, count=1, flags=re.S)
+        if k:
+            page, n = new, n + 1
+        else:
+            miss.append(key)
+
+    # qtag：只在「题号 + 题名」这个 qhead 里换，别误伤别处的 qtag
+    for q, tag in (ov.get('qtag') or {}).items():
+        pat = (r'(<span class="qid">%s</span>\s*<h3[^>]*>.*?</h3>\s*)'
+               r'<span class="qtag">.*?</span>' % re.escape(q.upper()))
+        sub1(pat, lambda m, t=html.escape(tag): m.group(1) +
+             '<span class="qtag">%s</span>' % t, 'qtag:%s' % q)
+
+    # PART 副标题：<h2>名称</h2> 后面紧跟的那个 .part-sub
+    for name, s in (ov.get('part_sub') or {}).items():
+        pat = (r'(<h2>%s</h2>\s*)<p class="part-sub">.*?</p>'
+               % re.escape(name))
+        sub1(pat, lambda m, t=html.escape(s): m.group(1) +
+             '<p class="part-sub">%s</p>' % t, 'part_sub:%s' % name)
+
+    # 图注：按 figure 的 data-visual-id 找回它后面那条 .fig-note
+    for fid, note in (ov.get('fig_note') or {}).items():
+        pat = (r'(data-visual-id="%s"[\s\S]*?</figure>\s*(?:<!--[^>]*-->\s*)*)'
+               r'<p class="fig-note">.*?</p>' % re.escape(fid))
+        sub1(pat, lambda m, t=html.escape(note): m.group(1) +
+             '<p class="fig-note">%s</p>' % t, 'fig_note:%s' % fid)
+
+    if ov.get('sub'):
+        sub1(r'<p class="sub">.*?</p>',
+             lambda m, t=html.escape(ov['sub']): '<p class="sub">%s</p>' % t, 'sub')
+    if ov.get('description'):
+        sub1(r'(<meta name="description" content=")[^"]*(")',
+             lambda m, t=html.escape(ov['description'], quote=True):
+             m.group(1) + t + m.group(2), 'description')
+    return page, n, miss
 
 
 def guess_out(cfg, info, build_dir):
@@ -318,9 +482,27 @@ def main():
         if '<title>' in page and '<!--__TITLE__-->' in page:
             sys.exit('页面里的 <!--__TITLE__--> 没被替换：shell 段缺 title？')
 
+    # ---- 6) 短文本覆盖：qtag / PART 副标题 / 首屏 sub / 摘要 / 图注 ----
+    # 放在最末，前面的重建怎么覆盖都盖不掉它（见 apply_overrides 的注释）。
+    page, n_ov, ov_miss = apply_overrides(page, bdir, info)
+    if ov_miss:
+        print('! overrides.json 有 %d 条没命中（题号/PART 名写错，或该处已被手改）：%s'
+              % (len(ov_miss), '、'.join(ov_miss)))
+    if n_ov:
+        print('短文本覆盖：%d 处生效' % n_ov)
+
+    js_errs = check_js_syntax(page)
+    if js_errs:
+        sys.exit('页面脚本有语法错误（会让整页 Demo 静默失效）：'
+                 + chr(10).join('  第 %d 段：%s' % e for e in js_errs[:3])
+                 + chr(10) + '→ 多半是纪要脚本被截断（少了 IIFE 开头），'
+                   '修 .recap 源文件后重跑。')
+    page, n_style, css_len = wechat_safe(page)
     out = os.path.join(ROOT, guess_out(cfg, info, bdir))
     with open(out, 'w', encoding='utf-8') as f:
         f.write(page)
+    print('样式：%d 块 → 1 块 ｜ CSS %.1f KB（已去注释，微信预览友好）'
+          % (n_style, css_len / 1024))
 
     print('生成：%s' % out)
     print('大小：%.2f MB' % (os.path.getsize(out) / 1024 / 1024))

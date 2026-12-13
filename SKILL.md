@@ -65,7 +65,7 @@ metadata:
                      `set_warns.py --check` 看状态、`--stdin` 批量写
                      → scaffold 会先把候选填成「易错点 · 草稿」，verify 拦「草稿」
 9. 收尾（回写+重建） → `finish.py` = build → gen_typ_back --apply → bootstrap --force
-                     → iterate → typst compile；草稿拒绝回写，覆盖前自动备份
+                     → iterate → typ 语法检查（临时文件，检查完即删）；草稿拒绝回写，覆盖前自动备份
 10. 交付前自检      → selftest.py --root <笔记根>；发版前 `rehearse.py --full --pdf --variants`
 ```
 
@@ -86,7 +86,11 @@ browser_check → screen_preview 串成一条，失败即停。
 算法七第 10 讲实测：一轮 19.3 s，其中真正改稿的时间只占几秒。
 
 **交付物是 HTML，不是 PDF**（v8 定调）。学生点开链接就能看，深浅色跟随系统，
-交互 Demo 能点——这些在纸上全都失效。PDF 只在「确实有人要打印」时才导出，
+交互 Demo 能点——这些在纸上全都失效。
+
+**默认只做 HTML，不做 PDF**（v15.41 明确）：`finish.py` 里的 `typst compile`
+只写 `.build/_typcheck.pdf` 验语法、**验完立即删**；`iterate.py` 默认也不导出。
+只有用户**明确说**「要打印 / 给我 PDF / 导出 A4」时才跑 `iterate.py --pdf`，
 那时才需要 `print.css` 与 `board_h`（见第 8 步）。
 
 ---
@@ -124,8 +128,8 @@ python scripts/preflight.py --root <课次目录>          # 只读；加 --reca
 | 读材料 | brief 由 `bootstrap` **直接打出来**（60 行，取代 typ/转写/纪要三份长文；每题附纪要原文与**易错候选**），不用再单独读文件 | 1–2 min |
 | 搬图 | `place_figures.py` + 一张映射表（brief 的「所在小节」列就是依据） | 1–2 min |
 | 短文本 | 只剩「易错点」：`scaffold` 先填成 **草稿**，用 `set_warns.py` **一次写完整讲**（别再一题一次编辑）；`qtag` / 首屏 sub / 摘要已预填 | ~1 min |
-| 收尾 | `set_warns` 之后 `iterate.py --fast` 按红项改；最后 `finish.py` 一条命令（回写→重建→校验→编译） | 1–2 min |
-| 回写 | `typst compile` | 1 min |
+| 收尾 | `set_warns` 之后 `iterate.py --fast` 按红项改；最后 `finish.py` 一条命令（回写→重建→校验→typ 语法检查） | 1–2 min |
+| 回写 | `finish.py` 里的 typ 语法检查（只验证能否编译，不产出 PDF） | ~1 s |
 
 ```bash
 # 0:00  铺场（1 秒；纪要已抓过就省掉 --recap）
@@ -144,8 +148,8 @@ python scripts/place_figures.py --root . \
 # 6:00  完整一轮：build→verify→browser→联系图（约 6 s），按红项改
 python scripts/iterate.py
 
-# 9:00  回写 typ
-typst compile 课堂笔记.typ
+# 9:00  回写 + 收尾（默认只交付 HTML；要 PDF 才加 iterate.py --pdf）
+python scripts/finish.py --root .
 ```
 
 **哪些东西不再需要人写**（v14/v15.3 全部自动，且 `verify.py` 会查它们不再回来）：
@@ -563,33 +567,85 @@ cat warns.md | python scripts/set_warns.py --root . --stdin
 （好页面 / 坏页面），跑 `--selfcheck` 必须「坏的变红、好的判绿」，
 `rehearse --full` 里也钉了一条 `浏览器判据反向测试`。
 
-### v15.34：接手「已有成品 HTML、没有 .build」的讲次 + 两处判据补洞
+### v15.34：浏览器层「起不来」，三条路径各查各的
 
-这一讲（周六 1720 算法六第 12 讲 · 树形DP1）不是从零做，而是**接手**：目录里只剩
-一份上次自动化留下的 `算法六_12课堂笔记_.html`（末尾下划线是备份标志），`.build/`、
-`.recap/` 都没了，而内容已到「讲透档」、`verify` 只差板书放大注入件一项。同班第 10、
-11 讲都是「`算法六_NN课堂笔记.html` + `.build/`」，所以规范交付要带工作区。
+这一轮没改判据，修的是**入口**：换一台宿主（或宿主升级了 playwright）之后，
+`doctor` 点名校验器不可用、`browser_check` / `screen_preview` 一启动就抛异常、
+`--pdf` 找不到浏览器——三句话指向三个不一样的原因，其实是同一个。
 
-**接手已有成品的做法（详见 pitfalls D37）**：以成型 HTML 为内容真源，反解出 `.build`
-（`<style>`→style.css、`<script>`→app.js、按 `part` 切 parts + 一个极简本地
-`build.py`：拼 parts → 注入 CSS/JS → 在 `</body>` 前注入 `zoom.html`），再 build。
-**不要重算图/代码/SVG**——parts 里已经是渲染好的成品。`finish.py` 自 v15.34 起能识别
-这种「build.json 无 `typ` 键 + 有本地 build.py」的反解工作区，走 local build.py →
-`gen_typ_back` → `verify` → `typst`（不再 `KeyError: 'typ'`）。`finish.py` 也补了
-`_console.utf8()`，Windows 下不再因 `✗` 崩在 `UnicodeEncodeError`。
+**根因**：`p.chromium.launch()` **不读 `OI_CHROME`**，也不按
+`PLAYWRIGHT_BROWSERS_PATH` 下的非标准目录名找——它按**自己的版本号**拼
+`browsers/chromium-<rev>/` 与 `chromium_headless_shell-<rev>/`。宿主实际装的是
+rev 1226，playwright 库里认为的是 1223，于是：
 
-然后**逐图看联系图**时抓到两个静默缺陷（都已进判据）：
+| 入口 | 症状 |
+| --- | --- |
+| `doctor.py` | `✗ chromium 缺（…chromium-1223\…\chrome.exe 不存在）` |
+| `browser_check.py` / `screen_preview.py` | `Error: Executable doesn't exist at …chromium_headless_shell-1223…` |
+| `iterate.py`（默认路径） | 前两步绿，**到浏览器层整轮失败**，联系图与交互判据全没跑 |
+| `to_pdf.py --pdf` | 找不到 Chromium（C35 的同族问题，换了个触发条件） |
 
-| 缺陷 | 症状 | 修法 / 判据 |
-| --- | --- | --- |
-| 图件深色代码块**裸标识符深底深字**（A20） | `dfs u f dp` 这些没被 `.k` 包的文本退回 `--ink`（深色），整段只剩关键字/注释看得见 | `figure.dv pre code` 的 `color` 必须 `inherit`；`verify.py` 5e-2 + `regress` 新格 |
-| **标签挂错节点**（C50） | `dp=17` 的 `x=224` 应落在 `cx=350` 的节点下，俩标签挤成了「dp=1p=17」 | 几何判据判不了（需语义），`fig_preview` 联系图**逐图看**仍是必要步骤 |
+**修法**：每个入口一份 `_find_chrome()`（skill 的纪律是「脚本可见」，不新增共享模块），
+按「`OI_CHROME` → 磁盘上真存在的 playwright 目录（版本号大的在前）→ 问 playwright 自己」
+取第一个真实存在的文件，再交给 `_launch(p)`。没有一处依赖环境变量——在
+DSH 里直接跑也成立（实测 `env -u OI_CHROME` 时照样找到 1226）。
 
-顺带修了 `screen_preview.py` 的 `--out`：给一个 `.png` 路径会被当目录、建出
-`contact.png/contact.png`；现在识别 `.png` 后缀当文件（D37 第 2 个坑）。
+同时修了同一层的一个**判据自己的 bug**：`pg.on('console', … m.text …)` 在本版
+playwright 里 `text` 是**属性**（供 JS API 用的 property），按方法调用会得到
+`<bound method …>` 字符串——于是 `无 JS 错误` 在**任何页面**上都红，报的还不是真错误。
+另外 `favicon.ico` 404（服务根没有这个文件是常态）不再计入 JS 错误；反向测试仍
+有效：注入 `throw new Error('injected boom')` 照样判红并点名。
 
-判据改动都跑了反向测试：`regress.py` 现为 **10 格**（新增「图件代码块深色字」），
-`selftest --root` 20 讲、新判据 0 假阳性；`rehearse --full` 冷启动仍全绿。
+```bash
+python scripts/doctor.py                                   # 现在 ✓ chromium
+python scripts/iterate.py                                  # 默认路径 9.9 s 全绿（含浏览器层与联系图）
+python scripts/browser_check.py --selfcheck                # 坏页面红 / 好页面绿
+python scripts/iterate.py --pdf                            # to_pdf + pdf_audit 也能跑通（18.1 s）
+```
+
+### v15.40：正文写哪儿——「重建冲掉手写正文」已经不可能（算法五第 13 讲实测）
+
+这一讲把同一个问题踩了三次：正文写进 `.build/part*.html`，`bootstrap --force`
+把它从 6.8 KB 冲回 627 字节；`finish.py` 内部又跑一次 `--force`，刚补的 qtag 和
+PART 副标题全变回 `TODO`。备份一直在 `.build/backup/<时间戳>/`，**但人是事后才发现的**。
+
+所以这一轮不加功能，只把「谁是真源」变成机器能拦住的规则：
+
+| 规则 | 行为 |
+| --- | --- |
+| `scaffold --force` 遇到**手写正文** | 旧文件可见字数 > 新生成 + 600 且 > 1.25 倍 → **保留该文件**，其余照常重建；打印 `1667 → 27 字` 与三条出路（写进 typ / 走 overrides / `--force-hand` 丢弃） |
+| 短文本（qtag / PART 副标题 / 图注 / 首屏） | **`build.py` 在产物层套 `.build/overrides.json`**，重建多少次都在；没命中会逐条点名 |
+| 正文在 HTML、又想让 typ 是真源 | `gen_typ_body.py --root . --apply`：题卡正文 → `=== 思路分析`（`<code>`→反引号、`<b>`→单星、`.callout`→`#warn`），先备份，`typst compile` 一次通过 |
+| 纪要分节标记 | `div.part-head` 与 `div.part-label` 都认；父级**只有标题里真有题名**才把题号传给子节 |
+
+对应的四个静默缺陷（都在这一讲复现并修掉）：
+
+- **整份纪要归给第一题**：分节标记是 `part-label`，旧解析器不认 → Part 1/2/3 整层消失，
+  brief 里 4 道题的「纪要原文」全是第一题的内容。照着写就是写错题。
+- **图件 8/10 进错卡**：`Dijkstra：稳定的单源最短路` 与 `单源最短路径（标准版)` 共享
+  「单源 / 最短路」，父级弱命中一路下传。现在要求「标题里真有题名」。
+- **同一张图出现两次**：保留的手写分段里本来就有图，`place_figures` 又插一遍 →
+  知识纲要从 4 张变 10 张、id 重复。现在目标里已有该占位符就跳过。
+- **提示被吞**：`bootstrap` 成功时只打子脚本最后一行，「保留手写分段」看不见。
+  现在额外回显所有 `!` 开头的行。
+
+### 下一讲的最短循环（照这个走）
+
+```bash
+python scripts/bootstrap.py --root . --recap "<链接>"      # 铺场；brief 直接打出来
+python scripts/gen_typ_body.py --root . --apply             # 正文：HTML 写、typ 存
+python scripts/bootstrap.py --root . --force --no-brief     # 从 typ 重建（手写分段会保留并提示）
+python scripts/set_texts.py --root . --qtag "A1234=…" --part-sub "知识纲要=…"
+python scripts/finish.py --root .                           # 4.2 s：构建→回写→重建→校验→typ 语法检查
+```
+
+两条纪律，比工具重要：
+
+1. **正文优先写 typ**（或写 HTML 后立刻 `gen_typ_body` 收回去）。分段里的正文现在虽然
+   保得住，但它和 typ 分叉以后，`finish` 的「重建」就只是「保住旧页面」，不再是
+   「从 typ 长出来」。
+2. **短文本不要写进分段**：写 `.build/overrides.json`（`set_texts.py`）。
+   写进分段会被 `--force` 覆盖，写进 overrides 则每次 build 都重新套。
 
 ### 复演：改完先跑一条命令
 
@@ -1835,7 +1891,7 @@ typ 是老师上课用的那一份，HTML 是发给学生的。只改 HTML，两
 **先跑工具，再手改例外**（v15.6）：
 
 ```bash
-python scripts/finish.py --root .          # 构建 → 回写 → 重建 → 校验 → 编译，一条命令
+python scripts/finish.py --root .          # 构建 → 回写 → 重建 → 校验 → typ 语法检查，一条命令
 python scripts/finish.py --root . --full   # 发版/动过浏览器层时
 ```
 
@@ -2032,7 +2088,8 @@ for ch in pdf.pages[0].chars:
 - `scripts/selftest.py` — **跨讲次自检**：全部课次跑一遍 typ 解析 + 历史产物（产物层线程池并发，12 讲 3.2 s）；`--selfcheck` 反向测试它自己
 - `scripts/jsrefs.py` — **「脚本引用了哪些 DOM id」的唯一实现**（`verify.py` 与 `extract_figures.py` 共用，别再各写一份）
 - `scripts/extract_figures.py` — 纪要 figure → `.build/svg/`，补 id、**修 viewBox**、去重复角标、对账
-- `scripts/build.py` — 模板 + 分段 → 自包含 HTML（漏图即报错）
+- `scripts/build.py` — 模板 + 分段 → 自包含 HTML（漏图即报错）；落盘前合并样式、去注释（v15.37 微信预览兼容），并用 `node --check` 校验页面脚本语法
+- `scripts/sanitize.py` — **把已发出去的历史产物**转成微信分发版（v15.38）：合并多份 `<style>`、去 CSS/HTML 注释；`--check` 只报告，`--in-place` 原地换（先备份）
 - `scripts/cpp_highlight.py` — C++ 着色，复刻 typst 配色
 - `scripts/iterate.py` — **一条命令走完 build→verify→browser→联系图**；v12 起每步在本进程 `runpy` 里跑（省 Windows 0.7 s/次的进程创建），`--fast` 约 **1 秒**、默认全跑约 **6.4 秒**、`--pdf` 约 **11 秒**（PDF 与浏览器层并行）；`--no-inproc` 退回旧行为
 - `scripts/regress.py` — **反向测试矩阵**：把产物故意改坏 9 次，确认 `verify.py` 真的会红（含「变量成环」独测格与「好文件必须判绿」）

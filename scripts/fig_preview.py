@@ -213,6 +213,51 @@ def compose(shots, labels, out, cols=4, pad=10, label_h=18, bg=(245, 246, 250)):
     return canvas.size
 
 
+# ---- Chromium 定位：每个入口一份（skill 的纪律是「脚本可见」，不新增共享模块）----
+# 根因（2026-12 实测）：playwright 的 chromium.launch() 不读 OI_CHROME，也不按
+# PLAYWRIGHT_BROWSERS_PATH 里的非标准目录名找——它按**自己的版本号**拼
+# browsers/chromium-<rev>/ 与 chromium_headless_shell-<rev>/。本机 playwright 的
+# rev 是 1223、实际装的是 1226，于是启动直接报 Executable doesn't exist。
+# 取「第一个真存在的文件」：OI_CHROME → 磁盘上的 playwright 目录（版本号大的在前）
+# → 问 playwright 自己；全都没有才让它自己报错。
+def _find_chrome():
+    import glob
+    cands = []
+    env = os.environ.get('OI_CHROME')
+    if env:
+        cands.append(env)
+    bases = [os.environ.get('PLAYWRIGHT_BROWSERS_PATH'),
+             os.path.expanduser('~/.office-raccoon/agent/browsers'),
+             os.path.expanduser('~/AppData/Local/ms-playwright')]
+    pats = ['chromium-*/chrome-win64/chrome.exe', 'chromium-*/chrome-linux64/chrome',
+            'chromium-*/chrome-linux/chrome',
+            'chromium_headless_shell-*/chrome-headless-shell-win64/chrome-headless-shell.exe',
+            'chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell']
+    for b in bases:
+        for pat in pats:
+            if b:
+                cands += sorted(glob.glob(os.path.join(b, pat)), reverse=True)
+    for c in cands:
+        if c and os.path.exists(c):
+            return c
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            pth = pw.chromium.executable_path
+        if pth and os.path.exists(pth):
+            return pth
+    except Exception:                     # noqa: BLE001
+        pass
+    return None
+
+
+def _launch(p, headless=True, **kw):
+    exe = _find_chrome()
+    if exe and 'executable_path' not in kw:
+        kw['executable_path'] = exe
+    return p.chromium.launch(headless=headless, **kw)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default='.')
@@ -232,7 +277,7 @@ def main():
     out = a.out or os.path.join(root, '.build', 'preview', 'figures.png')
 
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = _launch(p)
         pg = b.new_page(viewport={'width': a.width, 'height': 900})
         errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))

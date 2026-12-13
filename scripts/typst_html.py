@@ -137,6 +137,10 @@ def blocks(s, callout_inner=False):
             elif re.fullmatch(r'\$[^$]+\$', para, re.S):       # 独占一行的公式
                 out.append('<div class="formula">%s</div>'
                            % html.escape(_math(para[1:-1])))
+            elif re.fullmatch(r'\x02T\d+\x02', para):          # 表格占位符（v15.35）
+                # 表格是块级元素，不能包进 <p>：`<p><table>` 会被浏览器自动闭合，
+                # 段落间距与实际 DOM 不一致（联系图上看得出表格上下多一块空白）。
+                out.append(para)
             elif callout_inner:
                 out.append(inline(para.replace('\n', ' ')))
             else:
