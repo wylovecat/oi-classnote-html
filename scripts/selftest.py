@@ -785,6 +785,46 @@ def build_state_cases():
     return 1 if bad else 0
 
 
+def carry_cases():
+    """`gen_figure_css._carry_vars()` 的反向用例（v15.44）。
+
+    这条修的是「`:root` 被 `DROP_SELECTORS` 丢掉、保留下来的规则还在 `var(--x)`
+    引用它」。判据两个方向都会错，而且都不报错：
+      · 不继承 → 引用解析失败、退回 initial：字变纯黑、边框消失；
+      · 继承过头 → 把纪要整页调色板搬进图件，连不该动的也动了。
+    所以既要证明「纪要里有定义的被带回」，也要证明「只引用没定义的仍然算缺」。
+    """
+    import gen_figure_css as g
+
+    styles = (
+        ':root{--node-stroke:#b9c2dc;--s0:#2563eb;--chain:var(--s0)}'
+        '@media (prefers-color-scheme:dark){:root{--node-stroke:#414a63;'
+        '--s0:#6ea8ff}}'
+    )
+    kept = ('.ht-e{stroke:var(--node-stroke)}'
+            '.pv .s0{fill:var(--s0)}'
+            '.orphan{color:var(--nope-xyz)}'
+            '.chained{color:var(--chain)}')
+
+    light, dark = g._carry_vars(kept, styles, set())
+    checks = [
+        ('引用得到、纪要有定义 → 带回明色', light.get('--node-stroke') == '#b9c2dc'),
+        ('两个都带回（不是只带第一个）',
+         {'--node-stroke', '--s0'} <= set(light)),
+        ('深色块里的值带进 dark', dark.get('--node-stroke') == '#414a63'),
+        ('纪要也没定义 → 不带（仍然算缺）', '--nope-xyz' not in light),
+        ('值里有 var( → 跳过（二次引用不搬）', '--chain' not in light),
+        ('别处已声明 → 不重复带',
+         g._carry_vars(kept, styles, {'--node-stroke'})[0].get('--node-stroke') is None),
+    ]
+
+    bad = [n for n, ok in checks if not ok]
+    print('=== 变量继承用例（%d 条）===' % len(checks))
+    for n, ok in checks:
+        print('  %-34s %s' % (n, '✓' if ok else '✗'))
+    return 1 if bad else 0
+
+
 def run_verify(html_path, typ_path):
     """跑一次 verify.py，返回 CompletedProcess。
 
@@ -1133,7 +1173,8 @@ def main():
         if lint_rc:
             print('✗ 子进程编码判据未通过（先修 scripts/ 里的调用，再看下面的反向测试）')
             return lint_rc
-        if max(prefill_cases(), qtag_cases(), marks_cases(), build_state_cases()):
+        if max(prefill_cases(), qtag_cases(), marks_cases(),
+               build_state_cases(), carry_cases()):
             sys.exit('回归用例未通过')
         return selfcheck(root, typs)
 

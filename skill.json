@@ -1,7 +1,7 @@
 {
   "name": "oi-classnote-html",
   "description": "把微信输入法 AI 录音笔分享链接（r.qq.com）的课堂纪要，与教师已有的 Typst 课堂笔记合并，产出一份自包含的 HTML 课堂笔记（交付物就是 HTML，默认不出 A4 PDF）；typ 为骨架与真源，构建时校验图片/代码完整性。",
-  "version": "2.9.43",
+  "version": "2.9.44",
   "keywords": [
     "课堂笔记",
     "录音纪要",
@@ -90,6 +90,19 @@
     ]
   },
   "changelog": [
+    {
+      "version": "2.9.44",
+      "notes": [
+        "bootstrap 第 0 步与 scaffold 的旧布局判据不同口径：v15.43 只改了 scaffold，bootstrap 仍认「有没有 build.json」，于是有旧 schema build.json 的讲次在第 0 步不算旧布局、图件先抽进 .build/svg，第 5 步 scaffold 才把整目录改名，svg 跟着被搬走 → 报「.build/svg/ 空」。两处改同一个判据（build.json 里有没有 typ），且改名仍在任何一步之前",
+        "bootstrap main() 里第 363 行有一句局部 import json，Python 因此把 json 视作整个函数的局部名；第 0 步读 build.json 时直接 UnboundLocalError。删掉那句局部导入（模块顶部早已导入）",
+        "gen_figure_css 丢 :root 后引用它的变量全失效：算法六第 12 讲的 --node-stroke / --s0 / --s1 / --text-2 / --syn-c / --syn-k / --code-border 本来都有定义（明暗各一套），但写在 :root 里被 DROP_SELECTORS 丢掉，保留下来的规则还在 var(--x) 引用 → 解析失败退回 initial，字变纯黑、边框消失、页面不报错",
+        "新增 _carry_vars()：引用得到、别处都没有定义的变量，按纪要原值继承（明色挂 figure.dv，深色进 @media prefers-color-scheme:dark），只影响图件；值里含 var( 的跳过（二次引用，搬过来只是把缺定义往后挪一层）；不塞进 VAR_ALIAS —— 这些名字是逐讲自带的调色板，换个讲次就换一套",
+        "_extra_declared() / _extra_files() 抽出共用，未桥接自检与成环自检用同一份「已声明」来源；项目符号打印补一句「另有 N 个变量只定义在被丢弃的 :root 里、已按纪要原值继承」",
+        "副本实测（真实讲次目录未动）：bootstrap --force --accept-legacy 跑完，结构判据全绿（CSS 变量无自引用 / 引用都有定义或兜底 / 不成环 / 图件公共类都有样式 / 板书图可放大 / 样式块唯一 / 样式内无标签字样）；但正文 9987 → 7346 字符、字面 TODO 0 → 14 —— 差的 2600 字只在旧分段里，typ 里没有",
+        "结论：算法六第 12 讲「能重建」但「不该重建」，下一步是先把正文搬回 typ（gen_typ_body.py 或手抄），否则重建就是一次内容倒退",
+        "反向测试 +6（累计 30 条）：carry_cases() 验「有定义的带回明色」「两个都带」「深色值带进 @media」「纪也没定义仍算缺」「含 var( 的跳过」「别处已声明不重复带」——继承过头的错法同样不报错，所以两个方向都要证明"
+      ]
+    },
     {
       "version": "2.9.43",
       "notes": [

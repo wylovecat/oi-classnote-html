@@ -26,6 +26,8 @@ python scripts/bootstrap.py --root . --recap <分享链接>    # 顺带抓纪要
 """
 import argparse
 import glob
+import io
+import json
 import os
 import re
 import subprocess
@@ -139,13 +141,33 @@ def main():
     t0 = time.time()
     print('=== bootstrap：%s ===' % root)
 
-    # 0) 旧布局护栏（v15.42）。放到第一步之前：scaffold 在第 5 步才拒，
+    # 0) 旧布局护栏（v15.42 / 判据 v15.44）。放到第一步之前：scaffold 在最后一步才拒，
     #    那时图件/题面卡/figure.css 已经白跑一遍，目录里多出一堆用不上的产物。
-    #    判据 = 「.build 里有分段或 build.py，却没有 build.json」——v14 之前的讲次都长这样。
-    if os.path.isdir(bdir) and not os.path.exists(os.path.join(bdir, 'build.json')):
+    #
+    #    判据 = 「build.json 里没有 typ」，不是「没有 build.json」。
+    #    v15.43 实测：算法六第 12 讲的 .build 里 build.json 在，但只有
+    #    css/js/out/parts/zoom 五个键（当年那份配置只描述怎么拼装，不记 typ 源）。
+    #    按旧判据它不算旧布局 → 这里不改名 → 图件抽进当前 .build → 最后 scaffold
+    #    才认出旧 schema 并把整个目录改名 → 刚抽的 .build/svg 一起被搬走 →
+    #    scaffold 报「.build/svg/ 空」。**两处判据必须同一个口径。**
+    legacy_why, legacy = None, []
+    cfg_path = os.path.join(bdir, 'build.json')
+    if os.path.isdir(bdir):
+        if not os.path.exists(cfg_path):
+            legacy_why = '没有 build.json'
+        else:
+            try:
+                with io.open(cfg_path, encoding='utf-8') as f:
+                    _cfg = json.load(f)
+            except (OSError, ValueError):
+                _cfg = None
+            if not (isinstance(_cfg, dict) and _cfg.get('typ')):
+                legacy_why = 'build.json 里没有 typ（旧 schema）'
         legacy = [f for f in os.listdir(bdir)
                   if f.endswith('.html') or f in ('build.py', 'part1_head.py')]
-        if legacy and a.accept_legacy:
+
+    if legacy_why and (legacy or legacy_why != '没有 build.json'):
+        if a.accept_legacy:
             # 改名必须发生在**任何一步之前**：图件（.build/svg）、题面卡（.build/spec）
             # 都是第 1~4 步抽进当前 .build 的；改晚了一步就会把它们一起搬走，
             # 紧接着 scaffold 报「.build/svg/ 空」——实测踩过。
@@ -154,13 +176,13 @@ def main():
             os.makedirs(bdir, exist_ok=True)
             print('! 旧布局 .build 已整目录改名保留：%s（没有删除）'
                   % os.path.basename(kept))
-        elif legacy:
-            sys.exit('这讲的 .build 是 v14 之前的布局（没有 build.json，自带 build.py）：%s\n'
+        else:
+            sys.exit('这讲的 .build 是 v14 之前的布局（%s）：%s\n'
                      '当前工具链无法原地重建它（分段里的键名 IMG_A1487 / SVG_BOARD 与新配置对不上）。\n'
                      '  ① 不重建：成品 HTML 已经是好的；改正文用 gen_typ_body.py 或直接改页面\n'
                      '  ② 真要重建：bootstrap --force --accept-legacy'
                      '（旧 .build 整目录改名为 .build.legacy-<时间戳> 保留，不删）'
-                     % '、'.join(sorted(legacy)[:8]))
+                     % (legacy_why, '、'.join(sorted(legacy)[:8]) or '(无旧分段文件名)'))
 
     # 1) 纪要
     recaps = sorted(glob.glob(os.path.join(root, '.recap', '*.html')))
@@ -338,7 +360,9 @@ def main():
               % ' '.join(missing_spec))
     rep = os.path.join(bdir, 'figure-css-report.json')
     if os.path.exists(rep):
-        import json
+        # 这里**不要**再写 `import json`：函数里只要出现一次局部 import，
+        # `json` 在整个 main() 里就变成局部名，第 0 步读 build.json 会
+        # `UnboundLocalError`（v15.44 实测踩过）。模块顶部已经导入了。
         r = json.load(open(rep, encoding='utf-8'))
         if r.get('unstyled'):
             print('  · 图件里有 %d 个 class 连纪要自己都没样式：%s'

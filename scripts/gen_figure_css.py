@@ -381,6 +381,77 @@ def _recap_var(styles, name):
     return m.group(1).strip() if m else None
 
 
+def _media_inner(styles, needle):
+    """取 `@media (…needle…)` 的块内容（按花括号配平，不靠正则缩进）。"""
+    i = styles.find(needle)
+    if i < 0:
+        return ''
+    j = styles.find('{', i)
+    if j < 0:
+        return ''
+    depth = 0
+    for k in range(j, len(styles)):
+        if styles[k] == '{':
+            depth += 1
+        elif styles[k] == '}':
+            depth -= 1
+            if depth == 0:
+                return styles[j + 1:k]
+    return ''
+
+
+def _extra_files(a):
+    """`--declared-from` 指定的样式表；默认取 `--append` 同目录的 base.css。"""
+    extra = list(a.declared_from)
+    if not extra and a.append:
+        cand = os.path.join(os.path.dirname(os.path.abspath(a.append)), 'base.css')
+        if os.path.exists(cand):
+            extra = [cand]
+    return extra
+
+
+def _extra_declared(a):
+    """这些样式表里登记过的变量名。"""
+    got = set()
+    for f in _extra_files(a):
+        if os.path.exists(f):
+            got |= set(re.findall(r'(--[\w-]+)\s*:',
+                                  open(f, encoding='utf-8').read()))
+    return got
+
+
+def _carry_vars(kept_text, styles, declared):
+    """图件规则引用、但**别处都没有定义**的变量 → 把纪要里的原定义取回来。
+
+    为什么不是继续往 VAR_ALIAS 里补：`--node-stroke` / `--s0` / `--s1` /
+    `--text-2` / `--syn-c` / `--syn-k` / `--code-border` 这组名字是**这一份
+    纪要自己的调色板**，换个讲次就换一套——写进别名表既补不完，又容易把别处
+    的同义变量指错（`--surface` 成环那次就是这么来的）。
+
+    它们的出处其实一直在：`DROP_SELECTORS` 把 `:root` 整块丢掉了（那是对的，
+    纪要的整页排版不该进成品），但**保留下来的规则还在 `var(--x)` 引用它们**。
+    于是成品里这些引用解析失败、退回 initial：字变纯黑、边框消失，页面不报错。
+    正确做法是把「引用得到、别处没有」的那几个原样继承，只挂在 `figure.dv` 上，
+    深浅色各取纪要自己那一份。
+
+    值里含 `var(` 的跳过：那是二次引用，继承过来只会把缺定义往后挪一层。
+    """
+    used = set(re.findall(r'var\(\s*(--[\w-]+)\s*\)', kept_text))
+    cand = sorted(v for v in used if v not in declared)
+    light, dark = {}, {}
+    dark_block = _media_inner(styles, 'prefers-color-scheme:dark')
+    for v in cand:
+        val = _recap_var(styles, v)          # 第一处 = 明色那套
+        if not val or 'var(' in val:
+            continue
+        light[v] = val
+        if dark_block:
+            dv = _recap_var(dark_block, v)
+            if dv and 'var(' not in dv:
+                dark[v] = dv
+    return light, dark
+
+
 def _is_light(color):
     """#rrggbb 的感知亮度 > 0.6 视为浅色；认不出颜色就当「不是浅色」。"""
     m = re.fullmatch(r'#([0-9a-fA-F]{6})', (color or '').strip())
@@ -449,6 +520,12 @@ def main():
         rule = '%-52s{%s}' % (sel, body)
         kept.append(('@media %s{%s}' % (media, rule)) if media else rule)
 
+    kept_text = '\n'.join(kept)
+    declared0 = (set(VAR_ALIAS)
+                 | set(re.findall(r'(--[\w-]+)\s*:', kept_text))
+                 | _extra_declared(a))
+    carried, carried_dark = _carry_vars(kept_text, styles, declared0)
+
     alias = '\n'.join('  %s: %s;' % (k, v) for k, v in sorted(VAR_ALIAS.items()))
     parts = []
     parts.append("""/* ===== figure.css（由 gen_figure_css.py 生成，勿手改）=====
@@ -468,6 +545,15 @@ def main():
 
     parts.append('/* ---- 纪要调色板 → 成品调色板 ---- */')
     parts.append('figure.dv{\n%s\n}\n' % alias)
+    if carried:
+        parts.append('/* ---- 从纪要继承的变量（:root 被丢弃，但图件规则还在引用）---- */')
+        parts.append('figure.dv{\n%s\n}\n'
+                     % '\n'.join('  %s: %s;' % (k, v)
+                                 for k, v in sorted(carried.items())))
+        if carried_dark:
+            parts.append('@media (prefers-color-scheme:dark){\nfigure.dv{\n%s\n}\n}\n'
+                         % '\n'.join('  %s: %s;' % (k, v)
+                                     for k, v in sorted(carried_dark.items())))
     parts.append('/* ---- 从纪要继承的图件规则 ---- */')
     parts.append('\n'.join(kept))
     parts.append(SAFETY)
@@ -490,6 +576,9 @@ figure.dv .fx{background:var(--surface-2);color:var(--ink)}""" % code_bg)
     open(a.out, 'w', encoding='utf-8').write(css)
 
     print('纪要 CSS 规则：保留 %d ｜ 丢弃 %d' % (len(kept), dropped))
+    if carried:
+        print('  另有 %d 个变量只定义在被丢弃的 :root 里、但图件规则还在引用，'
+              '已按纪要原值继承：%s' % (len(carried), sorted(carried)))
     if net_dropped:
         print('  其中 %d 条是「移动端安全网 / 强制列数」（属性选择器 + !important）'
               '—— 会把多列压成单列或 2 列，已丢弃' % net_dropped)
@@ -560,19 +649,12 @@ figure.dv .fx{background:var(--surface-2);color:var(--ink)}""" % code_bg)
     # 未桥接变量自检：`var(--x)` 解析失败会退回 initial，**不报错**。
     # 症状分两类，都很温和：文字变纯黑（深色主题下黑底黑字）、边框消失。
     # 这一条必须机器判——肉眼看图只能看到「怎么有点不对」，看不出是缺变量。
-    declared = set(VAR_ALIAS) | set(re.findall(r'(--[\w-]+)\s*:', css))
+    declared = (set(VAR_ALIAS)
+                | set(re.findall(r'(--[\w-]+)\s*:', css))
+                | _extra_declared(a))
     # 成品调色板（--panel / --accent-deep / --font-sans …）定义在 base.css 里，
     # 不在本产物中。不把它们算作「已定义」，自检会把整份调色板都报成缺失——
     # 一条永远在响的警报等于没有警报。
-    extra = list(a.declared_from)
-    if not extra and a.append:
-        cand = os.path.join(os.path.dirname(os.path.abspath(a.append)), 'base.css')
-        if os.path.exists(cand):
-            extra = [cand]
-    for f in extra:
-        if os.path.exists(f):
-            declared |= set(re.findall(r'(--[\w-]+)\s*:',
-                                       open(f, encoding='utf-8').read()))
     # 兜底写法 `var(--x, fallback)` 是安全的，不算漏
     used = {v for v in re.findall(r'var\(\s*(--[\w-]+)\s*\)', css)}
     missing = sorted(used - declared)
@@ -611,7 +693,7 @@ figure.dv .fx{background:var(--surface-2);color:var(--ink)}""" % code_bg)
     # 只是「这里怎么没底色」。算法六第 11 讲实测：`--surface → --panel2 →
     # --surface` 让云朵搭配图的白底标签条与节点底色全变透明。
     values = {}
-    for f in extra:
+    for f in _extra_files(a):
         if os.path.exists(f):
             values.update(re.findall(r'(--[\w-]+)\s*:\s*([^;}]+)',
                                      open(f, encoding='utf-8').read()))
