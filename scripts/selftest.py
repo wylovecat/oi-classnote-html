@@ -122,6 +122,12 @@ def check_typ(typ_path, lesson_dir, label):
         if code is None:
             warn(label, '%s 没有 oiAssist 代码（确认是课堂没写，不是漏标）' % q)
             continue
+        if not code.strip():
+            # 空代码块（```cpp 后面直接 ```）：**还没写**，不是被讲解顶掉。
+            # 两者混报的后果是诊断指向错误的方向——人看到「顶掉了」会去翻标记格式，
+            # 而实际要做的只是补代码（v15.48：算法五第 02 讲 A1422 实测）。
+            warn(label, '%s 的「代码实现」是空的（还没写）' % q)
+            continue
         if not re.search(r'\bmain\s*\(', code):
             fail(label, '%s 的「AC 代码」里没有 main —— 多半是正文讲解片段顶掉了真代码'
                        '（代码标记前多了中文标签？见 pitfalls C8）' % q)
@@ -539,7 +545,13 @@ def selfcheck(root, typs):
                        + good[a1.start():b1.start()].replace(qs[0], qs[1])
                        + good[b2.start():])
 
-    cases = [('好 typ 必须绿', good, 0), ('代码里没有 main', bad_main, 1)]
+    # 把第一题的代码块整段清空（模拟「还没写」）——v15.48 实测算法五第 02 讲
+    # A1422 就是这样：```cpp / ``` 之间什么都没有。它**不是**「被讲解顶掉」，
+    # 那时该报「还没写」，而不是让人去翻标记格式。
+    bad_empty = (good[:m.start()] + '```cpp\n\n```\n' + good[m2.end():])
+
+    cases = [('好 typ 必须绿', good, 0), ('代码里没有 main', bad_main, 1),
+             ('代码块是空的 → 只提醒', bad_empty, 0)]
     if bad_dup is not None:
         cases.append(('两题代码相同', bad_dup, 1))
 
@@ -1204,7 +1216,14 @@ def main():
     STRICT = a.strict
 
     root = os.path.abspath(a.root)
-    typs = sorted(glob.glob(os.path.join(root, '**', '课堂笔记.typ'), recursive=True))
+    # 用 `*笔记*.typ` 而不是写死 `课堂笔记.typ`（v15.48 实测）：真实笔记目录里
+    # 91 份 typ 只有 23 份叫这个名字，其余是 `算法四_01笔记.typ` / `算法七_10笔记.typ`
+    # 这类命名。原先这里只认前者，于是「默认那一跑」只覆盖了四分之一的讲次——
+    # 不报错、不警告，只是有一条判据从来没看过它们。`--lesson` 的过滤同理。
+    # 根目录的 `课堂笔记模板.typ` 不是讲次，按名字排掉。
+    typs = sorted(p for p in glob.glob(os.path.join(root, '**', '*笔记*.typ'),
+                                       recursive=True)
+                  if '模板' not in os.path.basename(p))
 
     if a.prefill:
         return max(prefill_cases(), qtag_cases())
